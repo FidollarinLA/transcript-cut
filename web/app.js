@@ -162,6 +162,7 @@ function notice(text, error = false) {
 function controls() {
   const ready = !!state.asset && !state.busy;
   el('demo').disabled = state.busy;
+  el('empty-video').disabled = state.busy;
   el('video-file').disabled = state.busy;
   el('srt-file').disabled = !ready;
   el('project-file').disabled = !ready;
@@ -639,6 +640,7 @@ function apply(action, operation) {
 el('demo').onclick = () => perform('正在打开样例…', async () => {
   setAsset(await post('/api/demo'), '样例 · 12 秒测试片', '样例已就绪。请选择一行，复听后剪掉，再导出。');
 });
+el('empty-video').onclick = () => el('demo').click();
 
 function importVideo(file) {
   if (!file) return;

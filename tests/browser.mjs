@@ -101,7 +101,8 @@ try {
 
   step = '打开样例';
   await page.goto(address);
-  await page.getByRole('button', { name: '打开样例' }).click();
+  assert.equal(await page.locator('#empty-video').evaluate(node => node.tagName), 'BUTTON');
+  await page.locator('#empty-video').click();
   await page.locator('.row').first().waitFor();
   const timelineHeight = await page.locator('#timeline').evaluate(node => node.getBoundingClientRect().height);
   assert.ok(timelineHeight >= 16 && timelineHeight <= 24, `时间轴高度 ${timelineHeight}`);
@@ -389,7 +390,7 @@ try {
 
   step = '错源拒绝与同源恢复';
   await page.reload();
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   const projectInput = page.locator('#project-file');
   await projectInput.setInputFiles({
@@ -619,7 +620,7 @@ try {
 
   step = '未保存编辑';
   await captureDialogs('accept', () => page.goto(address));
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   assert.equal(await leaveWouldPrompt(), false);
   assert.equal(await page.locator('#unsaved-hint').isHidden(), true);
@@ -655,7 +656,7 @@ try {
   const keptRow = await page.locator('.row').nth(1).textContent();
   await page.evaluate(() => { document.querySelector('#status').textContent = '等待确认'; });
   const sampleDialogs = await captureDialogs('dismiss', async () => {
-    await page.getByRole('button', { name: '打开样例', exact: true }).click();
+    await page.locator('#demo').click();
     await page.getByRole('status').filter({ hasText: '已取消，当前编辑未改动' }).waitFor();
   });
   assert.equal(sampleDialogs.length, 1);
@@ -703,7 +704,7 @@ try {
   assert.equal(leaveDialogs.length, 1);
   assert.equal(leaveDialogs[0].type, 'beforeunload');
 
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   await page.locator('.row').nth(1).click();
   await page.getByRole('button', { name: '剪掉区间' }).click();
@@ -725,7 +726,7 @@ try {
   const cleanLeave = await captureDialogs('accept', () => page.reload());
   assert.equal(cleanLeave.length, 0);
 
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   await page.locator('.row').nth(1).click();
   await page.getByRole('button', { name: '剪掉区间' }).click();
@@ -777,7 +778,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#shortcuts-dialog').open);
   await setTheme('light');
 
-  await page.getByRole('button', { name: '打开样例', exact: true }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   const sampleRow = page.locator('.row').nth(1);
   await sampleRow.click();
@@ -983,7 +984,7 @@ try {
   assert.equal(mediumEnter.every(dialog => dialog.type === 'beforeunload'), true);
   await page.waitForFunction(() => document.documentElement.dataset.themeReady === 'true');
   await suggestionTheme('light');
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   await page.locator('#suggestions button.pause').waitFor();
   assert.equal(await headerSharesRow(), false);
@@ -1017,6 +1018,21 @@ try {
   await page.locator('#suggestions button.pause').click();
   assert.equal(await page.locator('#start').inputValue(), '7.750');
   assert.equal(await page.locator('#end').inputValue(), '9.750');
+  const actionsStayVisible = async () => {
+    assert.equal(await insideViewport(page.locator('#listen')), true);
+    assert.equal(await insideViewport(page.locator('#remove')), true);
+  };
+  await actionsStayVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await actionsStayVisible();
+  const shortNarrow = await captureDialogs('accept', () => page.setViewportSize({ width: 390, height: 640 }));
+  assert.equal(shortNarrow.length, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await actionsStayVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await actionsStayVisible();
+  const restoreNarrow = await captureDialogs('accept', () => page.setViewportSize({ width: 390, height: 844 }));
+  assert.equal(restoreNarrow.length, 0);
   assert.equal(await page.locator('#selection .actions').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
   assert.equal(await fitsViewport(), true);
   await page.getByRole('button', { name: '剪掉区间' }).click();
@@ -1121,7 +1137,7 @@ try {
   assert.equal(jobLeave[0].type, 'beforeunload');
   await page.waitForFunction(() => document.documentElement.dataset.themeReady === 'true');
   await suggestionTheme('light');
-  await page.getByRole('button', { name: '打开样例' }).click();
+  await page.locator('#demo').click();
   await page.locator('.row').first().waitFor();
   const jobUrls = [];
   let jobMode = 'pass';
