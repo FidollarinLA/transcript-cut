@@ -19,7 +19,7 @@ if ((result.status ?? 1) !== 0) {
   console.error([
     'MoonBit 构建失败。',
     `检测到的工具：${detected}`,
-    '已验证版本：moon 0.1.20261104，moonc 0.10.20+65efd5b93。',
+    '已验证版本：moon 0.1.20261126，moonc v1.0.0-rc1+3c0520448。',
     '可设置 MOON_BIN 指向该版本的 moon，需要独立 SDK 时同时设置 MOON_HOME。',
   ].join('\n'));
 }
