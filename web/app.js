@@ -21,6 +21,7 @@ import { seekUsInBar } from '/seek-bar.js';
 import { markRangeFromPlayhead } from '/mark-range.js';
 import { editActionNotice } from '/edit-notice.js';
 import { selectionRangeStyle } from '/selection-range.js';
+import { cutVisibleText } from '/cut-visible.js';
 import { matchShortcut } from '/shortcuts.js';
 import { shortcutHelp } from '/shortcuts.js';
 
@@ -269,6 +270,18 @@ function covered(start, end) {
   return state.plan.deleted.some(cut => cut.start_us <= start && cut.end_us >= end);
 }
 
+function paintCutVisible(plan, asset) {
+  const node = el('cut-visible');
+  if (!node) return;
+  const removedUs = Math.max(0, asset.duration_us - plan.output_duration_us);
+  const text = cutVisibleText({
+    ranges: plan.deleted.map(cut => `${time(cut.start_us)} – ${time(cut.end_us)}`),
+    removedLabel: time(removedUs),
+  });
+  node.textContent = text;
+  node.hidden = !text;
+}
+
 function render() {
   const { plan, asset, spans, history } = state;
   const corrected = new Map();
@@ -309,6 +322,7 @@ function render() {
   el('duration').textContent = time(asset.duration_us);
   el('output-duration').textContent = time(plan.output_duration_us);
   el('cut-duration').textContent = time(asset.duration_us - plan.output_duration_us);
+  paintCutVisible(plan, asset);
   const available = state.suggestions.filter(s => !covered(s.start_us, s.end_us));
   const counts = summarizeSuggestions(available);
   const visible = visibleSuggestions(available, suggestionFilter);
