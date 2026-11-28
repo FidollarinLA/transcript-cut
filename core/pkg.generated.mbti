@@ -48,7 +48,7 @@ pub(all) struct History {
 pub fn History::apply(Self, Operation) -> Self raise Invalid
 pub fn History::can_redo(Self) -> Bool
 pub fn History::can_undo(Self) -> Bool
-pub fn History::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn History::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn History::new() -> Self
 pub fn History::redo(Self) -> Self
 pub fn History::to_json(Self) -> @json.Json
@@ -80,7 +80,7 @@ pub(all) struct Operation {
 pub fn Operation::correct(String, String) -> Self
 pub fn Operation::cut(Int64, Int64) -> Self
 pub fn Operation::duration(Self) -> Int64
-pub fn Operation::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn Operation::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Operation::is_correct(Self) -> Bool
 pub fn Operation::is_cut(Self) -> Bool
 pub fn Operation::to_interval(Self) -> Interval
@@ -122,7 +122,7 @@ pub(all) struct Request {
   action : String
   operation : Operation?
 }
-pub fn Request::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn Request::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 
 #derive(@json.ToJson)
 pub(all) struct Segment {
@@ -150,7 +150,7 @@ pub(all) struct Span {
 }
 pub fn Span::contains(Self, Int64) -> Bool
 pub fn Span::duration(Self) -> Int64
-pub fn Span::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn Span::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Span::to_interval(Self) -> Interval
 pub fn Span::to_json(Self) -> @json.Json
 
@@ -165,7 +165,7 @@ pub(all) struct Suggestion {
 pub fn Suggestion::contains(Self, Int64) -> Bool
 pub fn Suggestion::duration(Self) -> Int64
 pub fn Suggestion::explain(Self) -> String
-pub fn Suggestion::from_json(@json.Json, @json.JsonPath) -> Self raise @json.JsonDecodeError
+pub fn Suggestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Suggestion::to_interval(Self) -> Interval
 pub fn Suggestion::to_json(Self) -> @json.Json
 

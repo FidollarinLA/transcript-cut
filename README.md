@@ -22,7 +22,7 @@
 
 在 Windows 资源管理器双击 **启动文字剪视频.cmd**。服务就绪后会打开默认浏览器，请保持启动窗口开启。再次双击会优先打开已在 4317 端口运行的编辑器；若该端口上的本程序无响应，启动脚本会只结束这个无响应进程并重新启动。PATH 里没有 Node.js 22+ 时，启动脚本会尝试使用已安装的 Codex Windows 运行时。
 
-需要 Node.js 22+、MoonBit 工具链（已验证 `moonc 0.10.20+65efd5b93` / `moon 0.1.20261104`），以及 PATH 里的 FFmpeg 和 ffprobe（已验证 FFmpeg 7.1+ / 9.0）。FFmpeg 需要含 `libx264`，自动转写还需要含 `whisper` 滤镜。Linux / macOS 下若通过官方脚本安装 MoonBit，请确保 `~/.moon/bin` 已加入 `PATH`。
+需要 Node.js 22+、MoonBit 工具链（已验证 `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126`），以及 PATH 里的 FFmpeg 和 ffprobe（已验证 FFmpeg 7.1+ / 9.0）。FFmpeg 需要含 `libx264`，自动转写还需要含 `whisper` 滤镜。Linux / macOS 下若通过官方脚本安装 MoonBit，请确保 `~/.moon/bin` 已加入 `PATH`。
 
 ```bash
 # 构建 MoonBit 核心为 JS 产物并启动服务

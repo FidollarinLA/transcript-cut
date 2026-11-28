@@ -203,3 +203,12 @@
 - 验收：
   - `tests/browser.mjs` 在导出并保存后确认下载链接可用；撤销一次后不再有下载链接，并写明已变更；再次导出后恢复「成片」和链接。
 - 本轮不做：拖拽时间轴、剪后清除选区、新快捷键、词级、多机位、`moon publish`。
+
+## 工具链升到 moonc 1.0.0-rc1
+
+- 基线：`main` `dc70ff9`（PR #21 已合并）。
+- 目标：CI 和文档里的编译器从 `moonc 0.10.20+65efd5b93` 改到官方 latest 通道当时给出的 `moonc v1.0.0-rc1+3c0520448`（安装参数 `1.0.0-rc1+3c0520448`，`moon 0.1.20261126`）。js 与 wasm-gc 仍能检查、测试并跑通最小示例。
+- 验收：
+  - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
+  - `npm test` 与 `tests/browser.mjs` 通过。
+- 本轮不做：界面改动、词级、多机位、`moon publish`。

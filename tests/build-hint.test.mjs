@@ -28,7 +28,7 @@ test('旧版 MoonBit 构建失败时给出检测到的版本和已验证版本',
     assert.match(stderr, /old-moon-failed/);
     assert.match(stderr, /检测到的工具：[\s\S]*moon 9\.9\.9/);
     assert.match(stderr, /moonc v0\.0\.1/);
-    assert.match(stderr, /已验证版本：moon 0\.1\.20261104，moonc 0\.10\.20\+65efd5b93/);
+    assert.match(stderr, /已验证版本：moon 0\.1\.20261126，moonc v1\.0\.0-rc1\+3c0520448/);
     assert.match(stderr, /MOON_BIN/);
     assert.match(stderr, /MOON_HOME/);
   } finally {
