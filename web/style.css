@@ -299,6 +299,7 @@ main { max-width: 1390px; margin: var(--size-5) auto var(--size-7); padding: 0 v
 .section-head span, .quiet { color: var(--muted); font-size: .8rem; }
 .monitor .section-head span, .monitor .quiet { color: var(--bay-muted); }
 .screen {
+  position: relative;
   color-scheme: dark;
   background-color: var(--screen);
   background-image: radial-gradient(120% 90% at 50% 38%, #1c2b24 0%, var(--screen) 72%);
@@ -312,6 +313,27 @@ main { max-width: 1390px; margin: var(--size-5) auto var(--size-7); padding: 0 v
   box-shadow: inset 0 0 0 1px #000, 0 18px 32px -22px #000;
 }
 video { width: 100%; height: 100%; max-height: 54vh; object-fit: contain; background: #000; }
+.cut-visible {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: #9a3e2e;
+  color: #fff;
+  font-size: .84rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 10px 22px -14px #000;
+}
+.cut-visible[hidden] { display: none; }
 .placeholder {
   display: grid;
   justify-items: center;
@@ -379,7 +401,7 @@ video { width: 100%; height: 100%; max-height: 54vh; object-fit: contain; backgr
 .legend { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
 .swatch { width: 16px; height: 10px; border-radius: 2px; }
 .swatch.keep { background: var(--keep); }
-.swatch.cut { background: repeating-linear-gradient(-45deg, var(--cut-a) 0 3px, var(--cut-b) 3px 6px); }
+.swatch.cut { background: repeating-linear-gradient(-45deg, #ffe7df 0 3px, #c4563a 3px 6px); }
 .timeline {
   position: relative;
   display: flex;
@@ -400,7 +422,10 @@ video { width: 100%; height: 100%; max-height: 54vh; object-fit: contain; backgr
   cursor: pointer;
 }
 .timeline span.removed {
-  background: repeating-linear-gradient(-45deg, var(--cut-a) 0 5px, var(--cut-b) 5px 10px);
+  position: relative;
+  z-index: 2;
+  background: repeating-linear-gradient(-45deg, #ffe7df 0 4px, #c4563a 4px 8px);
+  box-shadow: inset 0 0 0 1px #7a2e1c;
 }
 .timeline span:hover, .timeline span:focus-visible {
   box-shadow: inset 0 0 0 2px #f7fff8, inset 0 0 0 4px #102018;
@@ -408,6 +433,7 @@ video { width: 100%; height: 100%; max-height: 54vh; object-fit: contain; backgr
   z-index: 1;
   outline: none;
 }
+.timeline span.removed:hover, .timeline span.removed:focus-visible { z-index: 2; }
 .timeline .selection-range {
   position: absolute;
   top: 0;
@@ -426,7 +452,7 @@ video { width: 100%; height: 100%; max-height: 54vh; object-fit: contain; backgr
   background: #fff;
   box-shadow: 0 0 0 1px #102018;
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
 }
 .timeline .playhead::after {
   content: "";

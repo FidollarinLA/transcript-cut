@@ -230,8 +230,12 @@ try {
   await page.getByRole('button', { name: '复听', exact: true }).click();
   await page.getByRole('button', { name: '剪掉区间' }).click();
   assert.equal(await page.locator('#output-duration').textContent(), '00:11.000');
+  assert.equal(await page.locator('#cut-visible').isHidden(), false);
+  assert.equal(await page.locator('#cut-visible').getAttribute('role'), null);
+  assert.match(await page.locator('#cut-visible').textContent(), /已剪掉 00:10.500 – 00:11.500，成片少了 00:01.000/);
   await page.getByRole('button', { name: '撤销' }).click();
   assert.equal(await page.locator('#output-duration').textContent(), '00:12.000');
+  assert.equal(await page.locator('#cut-visible').isHidden(), true);
 
   step = 'I/O 设起止';
   await page.locator('.row').last().click();
@@ -281,6 +285,18 @@ try {
   assert.equal(await page.locator('#output-duration').textContent(), '00:10.000');
   assert.match(await page.locator('#status').textContent(), /已剪掉区间/);
   assert.equal(await page.locator('#status').evaluate(node => node.classList.contains('error')), false);
+  assert.equal(await page.locator('#cut-visible').isHidden(), false);
+  assert.match(await page.locator('#cut-visible').textContent(), /已剪掉 00:02.000 – 00:04.000，成片少了 00:02.000/);
+  assert.equal(await page.locator('#preview').isChecked(), false);
+  const cutStack = await page.evaluate(() => {
+    const bar = document.querySelector('#timeline span.removed');
+    const mark = document.querySelector('#timeline .selection-range');
+    return {
+      bar: Number(getComputedStyle(bar).zIndex),
+      mark: mark && !mark.hidden ? Number(getComputedStyle(mark).zIndex) : 0,
+    };
+  });
+  assert.ok(cutStack.bar > cutStack.mark, `剪除条应盖住选区高亮 ${JSON.stringify(cutStack)}`);
   assert.equal(await page.locator('.row.removed').count(), 1);
   assert.equal(await page.locator('#review').isHidden(), true);
   await page.getByRole('button', { name: '撤销' }).click();
