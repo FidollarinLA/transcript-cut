@@ -212,3 +212,10 @@
   - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
   - `npm test` 与 `tests/browser.mjs` 通过。
 - 本轮不做：界面改动、词级、多机位、`moon publish`。
+
+## 面向评审的 README
+
+- 基线：`main` `9e9191b`（PR #22 已合并）。
+- 目标：公开 README 先讲产品能做什么，再放真实样例截图和快速开始；架构图保持 `web/app.js` → `edit-core.js` → JS `dispatch`。长 API 列表移到 `docs/core-api.md`。
+- 验收：截图来自内置 12 秒合成样例，含浅色四态和一张深色选中态。不改编辑器行为，不执行 `moon publish`。
+- 本轮不做：界面改动、词级、多机位、`moon publish`。
