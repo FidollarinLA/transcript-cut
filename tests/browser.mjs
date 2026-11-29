@@ -111,6 +111,79 @@ try {
   assert.equal(await page.locator('#duration').textContent(), '00:12.000');
   assert.equal(await page.locator('#player').evaluate(video => video.videoWidth > 0), true);
 
+  step = '长句行距和选区留白';
+  const coveredByCutBar = selector => page.evaluate(sel => {
+    const bar = document.querySelector('.cut-actions').getBoundingClientRect();
+    const rect = document.querySelector(sel).getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return true;
+    const separated = rect.bottom <= bar.top + 1 || rect.top >= bar.bottom - 1
+      || rect.right <= bar.left + 1 || rect.left >= bar.right - 1;
+    const inView = rect.top >= -1 && rect.bottom <= window.innerHeight + 1;
+    return !(separated && inView);
+  }, selector);
+  await page.locator('.row').nth(1).locator('.line').evaluate(node => {
+    node.dataset.original = node.textContent;
+    node.textContent = 'The office you normally check, you know, the leads that tell you they are interested, and then you try to get back to the person as fast as possible before they move on.';
+  });
+  const wrap = await page.locator('.row').nth(1).evaluate(row => {
+    const time = row.querySelector('.time').getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const line = row.querySelector('.line');
+    const lineBox = line.getBoundingClientRect();
+    const style = getComputedStyle(line);
+    const lineHeight = parseFloat(style.lineHeight);
+    const fontSize = parseFloat(style.fontSize);
+    return {
+      overlap: time.right > lineBox.left + 0.5,
+      ratio: lineHeight / fontSize,
+      lines: lineBox.height / lineHeight,
+      lineInsideRow: lineBox.top >= rowBox.top - 0.5 && lineBox.bottom <= rowBox.bottom + 0.5,
+    };
+  });
+  assert.equal(wrap.overlap, false);
+  assert.equal(wrap.lineInsideRow, true);
+  assert.ok(wrap.ratio >= 1.55, `行距 ${wrap.ratio}`);
+  assert.ok(wrap.lines >= 2, `行数 ${wrap.lines}`);
+  await page.locator('.row').nth(1).locator('.line').evaluate(node => {
+    node.textContent = node.dataset.original;
+    delete node.dataset.original;
+  });
+  await page.locator('.row').nth(1).click();
+  await page.locator('#cut-estimate').waitFor();
+  assert.equal(await coveredByCutBar('#selected-text'), false);
+  assert.equal(await coveredByCutBar('#cut-estimate'), false);
+  await page.evaluate(() => {
+    const list = document.querySelector('#transcript');
+    for (let index = 0; index < 24; index += 1) {
+      const row = document.createElement('div');
+      row.className = 'row fixture-row';
+      row.innerHTML = '<span class="time">00:00.000</span><span class="line">A longer English sentence that wraps inside the transcript column so the list reaches its maximum height.</span>';
+      list.append(row);
+    }
+  });
+  assert.equal(await coveredByCutBar('#selected-text'), false);
+  assert.equal(await coveredByCutBar('#cut-estimate'), false);
+  const rowsOverlap = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#transcript .row')];
+    return rows.some((row, index) => {
+      const box = row.getBoundingClientRect();
+      const line = row.querySelector('.line')?.getBoundingClientRect();
+      const lineSpills = line && (line.top < box.top - 0.5 || line.bottom > box.bottom + 0.5);
+      const next = rows[index + 1]?.getBoundingClientRect();
+      return lineSpills || (next && next.top < box.bottom - 1);
+    });
+  });
+  assert.equal(rowsOverlap, false);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  assert.equal(await coveredByCutBar('#selected-text'), false);
+  assert.equal(await coveredByCutBar('#cut-estimate'), false);
+  await page.evaluate(() => {
+    document.querySelectorAll('.fixture-row').forEach(node => node.remove());
+    window.scrollTo(0, 0);
+  });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#selection').isHidden(), true);
+
   step = '搜索原句';
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 248, 250)');
   assert.equal(await page.locator('#selection').isHidden(), true);

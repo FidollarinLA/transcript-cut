@@ -188,8 +188,8 @@ body {
   line-height: 1.5;
 }
 h1, h2, p { margin: 0; }
-h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.011em; }
-h2 { font-size: .98rem; font-weight: 600; }
+h1 { font-size: 1rem; font-weight: 650; letter-spacing: -0.011em; }
+h2 { font-size: .92rem; font-weight: 650; letter-spacing: -0.006em; }
 button, .button, select, input, textarea { font-family: inherit; }
 .top {
   position: sticky;
@@ -199,8 +199,8 @@ button, .button, select, input, textarea { font-family: inherit; }
   justify-content: space-between;
   align-items: center;
   gap: var(--size-3);
-  min-height: 72px;
-  padding: 12px max(24px, calc((100% - 1340px) / 2));
+  min-height: 64px;
+  padding: 10px max(24px, calc((100% - 1340px) / 2));
   background: var(--header);
   color: var(--header-ink);
   border-bottom: 1px solid var(--line);
@@ -211,12 +211,12 @@ button, .button, select, input, textarea { font-family: inherit; }
 .mark {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background: var(--accent);
   color: #fff;
-  font-size: 1.35rem;
+  font-size: 1.15rem;
   box-shadow: var(--shadow-1);
 }
 .actions { flex-wrap: wrap; }
@@ -314,7 +314,7 @@ main { max-width: 1390px; margin: var(--size-5) auto var(--size-7); padding: 0 v
   color: var(--bay-ink);
   box-shadow: var(--shadow-1);
 }
-.monitor > .section-head, .editor > .section-head, .suggestion-panel > .section-head { padding: 14px 16px; }
+.monitor > .section-head, .editor > .section-head, .suggestion-panel > .section-head { padding: 12px 16px; }
 .monitor > .section-head { color: var(--bay-ink); }
 .monitor > .section-head > span, #filename {
   overflow: hidden;
@@ -435,12 +435,16 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
   margin-bottom: 8px;
   color: var(--bay-muted);
   font-size: .75rem;
+  line-height: 1.45;
 }
 .timeline-readout {
   margin: 0;
-  min-height: 1.2em;
+  min-height: 1.35em;
   color: var(--bay-ink);
+  font-size: .8125rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 .legend { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
 .swatch { width: 16px; height: 10px; border-radius: 2px; }
@@ -556,25 +560,26 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
   margin: 0 16px 12px;
 }
 .transcript-search label {
   color: var(--ink);
   font-size: .8rem;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 0.01em;
 }
 .transcript-search input {
-  flex: 1 1 10rem;
+  flex: 1 1 12rem;
   min-width: 0;
-  min-height: 34px;
-  padding: 6px 8px;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg-elevated);
   color: var(--ink);
   font: inherit;
-  font-size: .85rem;
+  font-size: .9rem;
 }
 #transcript-search-count {
   min-width: 4.5rem;
@@ -593,23 +598,30 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
   overflow: auto;
   border-top: 1px solid var(--line);
   background: var(--bg-elevated);
+  scroll-padding-bottom: 12px;
+}
+.editor:has(#selection:not([hidden])) .transcript {
+  /* 窗口底部要同时放下选区说明、剪前估算和固定的复听 / 剪掉。 */
+  max-height: calc(100vh - 44rem);
+  min-height: 10.5rem;
 }
 .row {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) max-content;
-  gap: 10px;
+  grid-template-columns: 5.75rem minmax(0, 1fr) max-content;
+  column-gap: 14px;
+  row-gap: 4px;
   width: 100%;
   border: none;
   border-bottom: 1px solid var(--row-line);
   border-radius: 0;
   box-shadow: none;
   text-align: left;
-  padding: 12px 16px;
-  min-height: 0;
+  padding: 13px 16px 14px;
+  flex: none;
   background: transparent;
   color: inherit;
   font-weight: 400;
-  align-items: baseline;
+  align-items: start;
 }
 .row:hover { background: var(--row-hover); }
 .row.selected, .row.selected:hover { background: var(--row-selected); }
@@ -630,8 +642,21 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
 .row.active:not(.selected):not(:hover) { background: color-mix(in srgb, var(--focus) 16%, transparent); }
 .row.active .time { color: var(--focus); font-weight: 700; }
 .row.removed .line { text-decoration: line-through; color: var(--struck); }
-.row .line { overflow-wrap: anywhere; }
-.row .time, .row small { font-size: .75rem; color: var(--muted); }
+.row .line {
+  overflow-wrap: break-word;
+  font-size: .9375rem;
+  line-height: 1.65;
+  max-width: 66ch;
+}
+.row .time, .row small {
+  font-size: .75rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.row .time {
+  padding-top: .12em;
+  white-space: nowrap;
+}
 .row small:empty { display: none; }
 .empty-copy { color: var(--muted); font-size: .92rem; line-height: 1.65; }
 .transcript > .empty-copy {
@@ -644,11 +669,13 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
   background: var(--empty);
 }
 .selection {
-  padding: 14px 16px 16px;
+  padding: 16px 16px 18px;
   background: var(--selection);
   border-top: 1px solid var(--line);
+  scroll-margin-bottom: 6.5rem;
 }
-main:has(#selection:not([hidden])) { padding-bottom: 76px; }
+main:has(#selection:not([hidden])) { padding-bottom: 6.5rem; }
+html:has(#selection:not([hidden])) { scroll-padding-bottom: 6.5rem; }
 .cut-actions {
   position: fixed;
   right: 16px;
@@ -666,12 +693,20 @@ main:has(#selection:not([hidden])) { padding-bottom: 76px; }
   background: var(--bg-elevated);
   box-shadow: var(--shadow-3);
 }
-.selection p { font-size: .9rem; margin-bottom: 10px; overflow-wrap: anywhere; }
+.selection p {
+  font-size: .92rem;
+  line-height: 1.55;
+  margin-bottom: 8px;
+  overflow-wrap: break-word;
+}
+#selected-text { font-weight: 650; scroll-margin-bottom: 6.5rem; }
 .cut-estimate {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   color: var(--muted);
   font-size: .84rem;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
+  scroll-margin-bottom: 6.5rem;
 }
 .selection input {
   display: block;
@@ -925,7 +960,7 @@ dialog textarea {
   }
   main { margin-top: 14px; padding-inline: 10px; }
   .row {
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+    grid-template-columns: 5.25rem minmax(0, 1fr);
     padding-inline: 12px;
   }
   .row small { grid-column: 2; justify-self: start; }
