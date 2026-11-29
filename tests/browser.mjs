@@ -111,6 +111,49 @@ try {
   assert.equal(await page.locator('#duration').textContent(), '00:12.000');
   assert.equal(await page.locator('#player').evaluate(video => video.videoWidth > 0), true);
 
+  step = '搜索原句';
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 248, 250)');
+  assert.equal(await page.locator('#selection').isHidden(), true);
+  assert.equal(await page.locator('[role="status"]').count(), 1);
+  const rowInView = () => page.evaluate(() => {
+    const box = document.querySelector('#transcript').getBoundingClientRect();
+    const row = document.querySelector('.row.search-current')?.getBoundingClientRect();
+    if (!row) return false;
+    return row.top < box.bottom - 1 && row.bottom > box.top + 1;
+  });
+  await page.locator('#transcript').evaluate(node => {
+    const first = node.querySelector('.row');
+    node.style.minHeight = '0px';
+    node.style.maxHeight = `${Math.ceil(first.getBoundingClientRect().height)}px`;
+    node.scrollTop = 0;
+  });
+  await page.locator('#transcript-query').fill('打开样例');
+  await page.locator('.row.search-hit').nth(1).waitFor();
+  assert.deepEqual(await page.locator('.row.search-hit .time').allTextContents(), ['00:05.000', '00:06.500']);
+  assert.equal(await page.locator('.row.search-current .time').textContent(), '00:05.000');
+  assert.equal(await page.locator('#transcript-search-count').textContent(), '1 / 2');
+  assert.equal(await page.locator('#transcript-search-count').getAttribute('role'), null);
+  assert.equal(await rowInView(), true);
+  assert.equal(await page.locator('#output-duration').textContent(), '00:12.000');
+  assert.equal(await page.locator('#selection').isHidden(), true);
+  await page.getByRole('button', { name: '下一处' }).click();
+  assert.equal(await page.locator('.row.search-current .time').textContent(), '00:06.500');
+  assert.equal(await page.locator('#transcript-search-count').textContent(), '2 / 2');
+  assert.equal(await rowInView(), true);
+  await page.getByRole('button', { name: '上一处' }).click();
+  assert.equal(await page.locator('.row.search-current .time').textContent(), '00:05.000');
+  assert.equal(await page.locator('#transcript-search-count').textContent(), '1 / 2');
+  assert.equal(await rowInView(), true);
+  assert.equal(await page.locator('#output-duration').textContent(), '00:12.000');
+  assert.equal(await page.locator('#selection').isHidden(), true);
+  await page.locator('#transcript-query').fill('');
+  assert.equal(await page.locator('.row.search-hit').count(), 0);
+  assert.equal(await page.locator('#transcript-next').isDisabled(), true);
+  await page.locator('#transcript').evaluate(node => {
+    node.style.maxHeight = '';
+    node.style.minHeight = '';
+  });
+
   const selectionEdges = () => page.locator('#timeline .selection-range').evaluate(node => {
     const bar = node.parentElement.getBoundingClientRect();
     const box = node.getBoundingClientRect();

@@ -23,6 +23,7 @@ import { editActionNotice } from '/edit-notice.js';
 import { selectionRangeStyle } from '/selection-range.js';
 import { cutVisibleText } from '/cut-visible.js';
 import { cutEstimateText, exportFinishedText, skippedPlayheadUs } from '/edit-preview.js';
+import { stepHit, transcriptHitIndexes, transcriptSearchLabel } from '/transcript-search.js';
 import { matchShortcut } from '/shortcuts.js';
 import { shortcutHelp } from '/shortcuts.js';
 
@@ -105,6 +106,8 @@ let rows = new Map();
 let activeRow;
 let savedSignature = editSignature(state.spans, state.history);
 let suggestionFilter = 'all';
+let searchQuery = '';
+let searchCursor = 0;
 let exportTicket = 0;
 initTheme();
 
@@ -284,6 +287,47 @@ function paintCutVisible(plan, asset) {
   node.hidden = !text;
 }
 
+function transcriptLines() {
+  return state.spans.map(span => ({ text: rows.get(span.id)?.text ?? span.text ?? '' }));
+}
+
+function applyTranscriptSearch({ reveal = false } = {}) {
+  const hits = transcriptHitIndexes(transcriptLines(), searchQuery);
+  if (searchCursor >= hits.length) searchCursor = 0;
+  for (const { button } of rows.values()) {
+    button.classList.remove('search-hit', 'search-current');
+    button.removeAttribute('aria-current');
+  }
+  hits.forEach((index, order) => {
+    const button = rows.get(state.spans[index]?.id)?.button;
+    if (!button) return;
+    button.classList.add('search-hit');
+    if (order === searchCursor) {
+      button.classList.add('search-current');
+      button.setAttribute('aria-current', 'true');
+    }
+  });
+  const count = el('transcript-search-count');
+  const querying = searchQuery.trim().length > 0;
+  if (count) count.textContent = querying ? transcriptSearchLabel(hits.length, searchCursor) : '';
+  const movable = hits.length > 1;
+  el('transcript-prev').disabled = !movable;
+  el('transcript-next').disabled = !movable;
+  if (reveal && hits.length) {
+    rows.get(state.spans[hits[searchCursor]]?.id)?.button?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function moveSearch(direction) {
+  const hits = transcriptHitIndexes(transcriptLines(), searchQuery);
+  if (hits.length < 2) {
+    applyTranscriptSearch({ reveal: true });
+    return;
+  }
+  searchCursor = stepHit(hits.length, searchCursor, direction);
+  applyTranscriptSearch({ reveal: true });
+}
+
 function render() {
   const { plan, asset, spans, history } = state;
   const corrected = new Map();
@@ -361,6 +405,7 @@ function render() {
   if (state.selection) showSelection();
   updatePlayback();
   controls();
+  applyTranscriptSearch();
 }
 
 function renderSuggestionFilters(counts) {
@@ -1031,6 +1076,14 @@ window.addEventListener('keydown', event => {
     }
   }
 });
+
+el('transcript-query').addEventListener('input', () => {
+  searchQuery = el('transcript-query').value;
+  searchCursor = 0;
+  applyTranscriptSearch({ reveal: true });
+});
+el('transcript-prev').onclick = () => moveSearch(-1);
+el('transcript-next').onclick = () => moveSearch(1);
 
 el('export').onclick = async () => {
   const assetId = state.asset.id;
