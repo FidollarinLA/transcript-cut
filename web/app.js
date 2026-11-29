@@ -22,6 +22,7 @@ import { markRangeFromPlayhead } from '/mark-range.js';
 import { editActionNotice } from '/edit-notice.js';
 import { selectionRangeStyle } from '/selection-range.js';
 import { cutVisibleText } from '/cut-visible.js';
+import { cutEstimateText, exportFinishedText, skippedPlayheadUs } from '/edit-preview.js';
 import { matchShortcut } from '/shortcuts.js';
 import { shortcutHelp } from '/shortcuts.js';
 
@@ -416,6 +417,7 @@ function showSelection(start, end) {
   }
   if (!selection) {
     paintSelectionRange();
+    paintCutEstimate();
     return;
   }
   const text = rows.get(selection.span?.id)?.text;
@@ -426,6 +428,7 @@ function showSelection(start, end) {
   }
   paintSelectionRange();
   controls();
+  paintCutEstimate();
 }
 
 function secondsField(us) {
@@ -450,6 +453,7 @@ function markPlayhead(side) {
   el('start').value = secondsField(marked.startUs);
   el('end').value = secondsField(marked.endUs);
   paintSelectionRange();
+  paintCutEstimate();
 }
 
 function paintSelectionRange() {
@@ -482,6 +486,41 @@ function editRange() {
   const endUs = Math.round(end * unit);
   if (!(startUs >= 0 && startUs < endUs && endUs <= state.asset.duration_us)) throw new Error('请填写视频范围内有效的起止时间');
   return [startUs, endUs];
+}
+
+function paintCutEstimate() {
+  const node = el('cut-estimate');
+  if (!node) return;
+  if (!state.asset || !state.selection || !state.plan) {
+    node.textContent = '';
+    node.hidden = true;
+    return;
+  }
+  let startUs;
+  let endUs;
+  try {
+    [startUs, endUs] = editRange();
+  } catch {
+    node.textContent = '';
+    node.hidden = true;
+    return;
+  }
+  try {
+    const preview = requestEdit('apply', {
+      kind: 'cut', span_id: '', start_us: startUs, end_us: endUs, text: '',
+    }, state.spans, state.history);
+    const outputUs = preview.plan.output_duration_us;
+    const removedUs = Math.max(0, state.plan.output_duration_us - outputUs);
+    const text = cutEstimateText({
+      outputLabel: time(outputUs),
+      removedLabel: time(removedUs),
+    });
+    node.textContent = text;
+    node.hidden = !text;
+  } catch {
+    node.textContent = '';
+    node.hidden = true;
+  }
 }
 
 function listen(start, end) {
@@ -559,11 +598,12 @@ function updatePlayback() {
     state.listenUntil = null;
   }
   const now = Math.round(player.currentTime * unit);
-  if (el('preview').checked && !player.paused) {
-    const cut = state.plan.deleted.find(cut => cut.start_us <= now && now < cut.end_us);
-    if (cut) {
-      if (cut.end_us >= state.asset.duration_us) player.pause();
-      player.currentTime = cut.end_us / unit;
+  if (el('preview').checked) {
+    const jump = skippedPlayheadUs(now, state.plan.deleted, state.asset.duration_us);
+    const target = jump ? jump.us / unit : null;
+    if (jump && player.currentTime + 0.0005 < target) {
+      if (jump.pause) player.pause();
+      player.currentTime = target;
       return;
     }
   }
@@ -801,7 +841,10 @@ el('listen').onclick = () => {
 };
 el('mark-start').onclick = () => markPlayhead('start');
 el('mark-end').onclick = () => markPlayhead('end');
-for (const id of ['start', 'end']) el(id).addEventListener('input', () => paintSelectionRange());
+for (const id of ['start', 'end']) el(id).addEventListener('input', () => {
+  paintSelectionRange();
+  paintCutEstimate();
+});
 el('remove').onclick = () => {
   try {
     const [start_us, end_us] = editRange();
@@ -1009,9 +1052,10 @@ el('export').onclick = async () => {
       anchor.download = file;
       return anchor;
     });
-    el('downloads').replaceChildren(label, ...links);
+    const note = element('p', 'export-note', exportFinishedText());
+    note.id = 'export-note';
+    el('downloads').replaceChildren(label, ...links, note);
     el('downloads').hidden = false;
-    notice('导出完成。');
   } catch (error) {
     if (state.asset?.id === assetId) notice(error.message, true);
   } finally {
