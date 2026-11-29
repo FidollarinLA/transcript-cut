@@ -588,6 +588,12 @@ main:has(#selection:not([hidden])) { padding-bottom: 76px; }
   box-shadow: var(--shadow-3);
 }
 .selection p { font-size: .9rem; margin-bottom: 10px; overflow-wrap: anywhere; }
+.cut-estimate {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
 .selection input {
   display: block;
   margin-top: 5px;
@@ -726,6 +732,12 @@ main:has(#selection:not([hidden])) { padding-bottom: 76px; }
 }
 .downloads { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .downloads a { font-weight: 700; color: var(--link); }
+.export-note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: .84rem;
+}
 .export-stale {
   padding: 2px 8px;
   border: 1px solid var(--danger-line);

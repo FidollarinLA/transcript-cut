@@ -274,6 +274,9 @@ try {
   assert.equal(await page.locator('#start').inputValue(), '10.500');
   assert.equal(await page.locator('#end').inputValue(), '11.500');
   await page.getByRole('button', { name: '复听', exact: true }).click();
+  assert.equal(await page.locator('#output-duration').textContent(), '00:12.000');
+  assert.equal(await page.locator('#cut-estimate').getAttribute('role'), null);
+  assert.match(await page.locator('#cut-estimate').textContent(), /若剪掉，成片约 00:11.000，少 00:01.000/);
   await page.getByRole('button', { name: '剪掉区间' }).click();
   assert.equal(await page.locator('#output-duration').textContent(), '00:11.000');
   await page.getByRole('button', { name: '撤销' }).click();
@@ -282,6 +285,8 @@ try {
   step = '剪除、撤销和重做';
   await page.getByRole('button', { name: /口头禅/ }).click();
   await page.waitForFunction(() => document.querySelector('#player').currentTime >= 2);
+  assert.equal(await page.locator('#output-duration').textContent(), '00:12.000');
+  assert.match(await page.locator('#cut-estimate').textContent(), /若剪掉，成片约 00:10.000，少 00:02.000/);
   await page.getByRole('button', { name: '剪掉区间' }).click();
   assert.equal(await page.locator('#output-duration').textContent(), '00:10.000');
   assert.match(await page.locator('#status').textContent(), /已剪掉区间/);
@@ -346,9 +351,18 @@ try {
   assert.equal(await page.locator('#status').evaluate(node => node.classList.contains('error')), false);
 
   await page.locator('#preview').check();
+  await page.evaluate(() => {
+    const video = document.querySelector('#player');
+    video.pause();
+    video.currentTime = 2.2;
+  });
+  await page.waitForFunction(() => {
+    const video = document.querySelector('#player');
+    return video.paused && Math.abs(video.currentTime - 4) < 0.05;
+  });
   await page.evaluate(async () => {
     const video = document.querySelector('#player');
-    video.currentTime = 2.2;
+    video.currentTime = 1.5;
     await video.play();
   });
   await page.waitForFunction(() => document.querySelector('#player').currentTime >= 4);
@@ -358,6 +372,10 @@ try {
   await page.getByRole('button', { name: '导出成片', exact: true }).click();
   const srtLink = page.getByRole('link', { name: '下载 SRT' });
   await srtLink.waitFor();
+  assert.match(await page.locator('#export-note').textContent(), /导出完成。导出成片不等于保存项目。/);
+  assert.equal(await page.locator('#export-note').getAttribute('role'), null);
+  assert.match(await page.locator('#status').textContent(), /文字已修正/);
+  assert.doesNotMatch(await page.locator('#status').textContent(), /导出完成/);
   const srt = await (await page.request.get(address + await srtLink.getAttribute('href'))).text();
   assert.match(srt, /00:00:08,000 --> 00:00:10,000\n最后一句字幕已更正/);
   assert.doesNotMatch(srt, /呃/);
@@ -381,9 +399,11 @@ try {
   assert.equal(await page.getByRole('link', { name: '下载 MP4' }).count(), 0);
   assert.equal(await page.getByRole('link', { name: '下载 SRT' }).count(), 0);
   await page.getByRole('button', { name: '导出成片', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '导出完成' }).waitFor();
-  assert.match(await page.locator('#export-version').textContent(), /^成片/);
   await page.getByRole('link', { name: '下载 SRT' }).waitFor();
+  assert.match(await page.locator('#export-note').textContent(), /导出完成。导出成片不等于保存项目。/);
+  assert.match(await page.locator('#status').textContent(), /已撤销/);
+  assert.doesNotMatch(await page.locator('#status').textContent(), /导出完成/);
+  assert.match(await page.locator('#export-version').textContent(), /^成片/);
   assert.equal(await page.locator('#export-stale').count(), 0);
   await page.getByRole('button', { name: '重做' }).click();
   assert.equal(await leaveWouldPrompt(), false);
@@ -1221,7 +1241,11 @@ try {
   assert.equal(await page.locator('#output-duration').textContent(), '00:10.000');
   jobMode = 'pass';
   await runningExport;
-  await page.getByRole('status').filter({ hasText: '导出完成' }).waitFor();
+  await page.locator('#export-note').waitFor();
+  assert.match(await page.locator('#status').textContent(), /已剪掉区间/);
+  assert.doesNotMatch(await page.locator('#status').textContent(), /导出完成/);
+  assert.match(await page.locator('#export-note').textContent(), /导出完成。导出成片不等于保存项目。/);
+  assert.equal(await page.locator('[role="status"]').count(), 1);
   assert.equal(await page.locator('#job-banner').isHidden(), true);
   assert.match(await page.locator('#export-version').textContent(), /上一版成片/);
   await page.getByRole('link', { name: '下载 SRT' }).waitFor();
