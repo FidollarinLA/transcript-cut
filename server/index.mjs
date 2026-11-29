@@ -40,6 +40,7 @@ const web = new Map([
   ['/selection-range.js', ['../web/selection-range.js', 'text/javascript; charset=utf-8']],
   ['/cut-visible.js', ['../web/cut-visible.js', 'text/javascript; charset=utf-8']],
   ['/edit-preview.js', ['../web/edit-preview.js', 'text/javascript; charset=utf-8']],
+  ['/transcript-search.js', ['../web/transcript-search.js', 'text/javascript; charset=utf-8']],
 ]);
 const at = path => fileURLToPath(new URL(path, import.meta.url));
 

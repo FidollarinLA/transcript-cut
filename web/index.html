@@ -83,6 +83,13 @@
           <span id="review-text"></span>
           <button id="review-locate" type="button"></button>
         </p>
+        <div class="transcript-search" role="search">
+          <label for="transcript-query">搜索原句</label>
+          <input id="transcript-query" type="search" autocomplete="off" spellcheck="false">
+          <span id="transcript-search-count"></span>
+          <button id="transcript-prev" type="button" disabled>上一处</button>
+          <button id="transcript-next" type="button" disabled>下一处</button>
+        </div>
         <div id="transcript" class="transcript"><p class="empty-copy">加载字幕或自动转写后，点击文字定位原视频。</p></div>
         <div id="selection" class="selection" hidden>
           <p id="selected-text"></p>
