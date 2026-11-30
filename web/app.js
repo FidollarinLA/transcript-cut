@@ -391,7 +391,7 @@ function render() {
     button.type = 'button';
     button.className = `suggestion ${meta.id}`;
     button.title = `${label}（${time(s.start_us)} – ${time(s.end_us)}，点击复听并选定）`;
-    button.append(element('span', 'kind', meta.label), element('span', 'reason', `${label} · ${time(s.start_us)}`));
+    button.append(element('span', 'kind', meta.label), element('span', 'reason', label), element('span', 'suggestion-time', time(s.start_us)));
     button.addEventListener('click', () => {
       state.selection = {
         span: s.kind === 'pause' ? null : spans.find(span => span.id === s.span_id),
@@ -455,6 +455,7 @@ function selectSpan(span, extend) {
 function showSelection(start, end) {
   const selection = state.selection;
   el('selection').hidden = !selection;
+  el('selection-dock').hidden = !selection;
   for (const [id, { button }] of rows) {
     const selected = id === selection?.span?.id || Boolean(selection?.ids?.has(id));
     button.classList.toggle('selected', selected);
@@ -466,7 +467,8 @@ function showSelection(start, end) {
     return;
   }
   const text = rows.get(selection.span?.id)?.text;
-  el('selected-text').textContent = [selection.label, text].filter(Boolean).join(' · ') || '当前字幕为空';
+  el('selected-text').textContent = [selection.label || (selection.span ? '已选 1 行' : ''), text].filter(Boolean).join(' · ') || '当前字幕为空';
+  el('selected-text').title = el('selected-text').textContent;
   if (start !== undefined) {
     el('start').value = secondsField(start);
     el('end').value = secondsField(end);
@@ -1081,6 +1083,11 @@ el('transcript-query').addEventListener('input', () => {
   searchQuery = el('transcript-query').value;
   searchCursor = 0;
   applyTranscriptSearch({ reveal: true });
+});
+el('transcript-query').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  event.preventDefault();
+  moveSearch(event.shiftKey ? -1 : 1);
 });
 el('transcript-prev').onclick = () => moveSearch(-1);
 el('transcript-next').onclick = () => moveSearch(1);

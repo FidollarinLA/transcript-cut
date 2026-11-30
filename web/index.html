@@ -20,12 +20,13 @@
   <div id="drop-overlay" class="drop-overlay" hidden>
     <p>松开以导入 MP4、SRT 或项目 JSON</p>
   </div>
+  <div class="app-scroll">
   <header class="top">
     <div class="brand"><div class="mark" aria-hidden="true">✂</div><h1>文字剪视频</h1></div>
     <div class="actions">
-      <button id="theme" type="button" aria-pressed="false" title="跟随系统外观">主题</button>
-      <button id="shortcuts-help" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog">快捷键</button>
-      <button id="demo" type="button">打开样例</button>
+      <button id="theme" class="subtle" type="button" aria-pressed="false" title="跟随系统外观">主题</button>
+      <button id="shortcuts-help" class="subtle" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog">快捷键</button>
+      <button id="demo" class="subtle" type="button">打开样例</button>
       <label class="button">导入 MP4<input id="video-file" type="file" accept=".mp4,video/mp4"></label>
       <button id="export" class="primary" type="button" disabled>导出成片</button>
     </div>
@@ -39,6 +40,7 @@
     </div>
     <div id="downloads" class="downloads" hidden></div>
     <div class="workspace">
+      <div class="preview-column">
       <section class="monitor" aria-labelledby="monitor-heading">
         <div class="section-head"><h2 id="monitor-heading">预览</h2><span id="filename">未导入视频</span></div>
         <div class="screen">
@@ -60,60 +62,79 @@
           <label class="preview"><input id="preview" type="checkbox" disabled>跳过剪除段</label>
         </div>
       </section>
+      <section class="suggestion-panel" aria-labelledby="suggestion-heading">
+        <div class="section-head"><h2 id="suggestion-heading">建议剪点</h2><span id="suggestion-count"></span></div>
+        <div id="suggestion-filters" class="suggestion-filters" role="tablist" aria-label="按类型查看建议" hidden></div>
+        <div id="suggestions" class="suggestions"><p class="empty-copy">载入转写稿后，在这里复听口头禅、重复句和长停顿。</p></div>
+      </section>
+      </div>
       <section class="editor" aria-labelledby="editor-heading">
-        <div class="section-head">
-          <h2 id="editor-heading">转写稿</h2>
-          <span id="select-help" class="quiet" hidden>Shift + 点击可选多行</span>
+        <div class="section-head editor-head">
+          <div class="editor-title"><h2 id="editor-heading">转写稿</h2><span id="select-help" class="quiet" hidden>Shift + 点击可选多行</span></div>
           <div class="actions">
             <button id="undo" type="button" disabled title="快捷键: Ctrl+Z">撤销</button>
             <button id="redo" type="button" disabled title="快捷键: Ctrl+Y / Ctrl+Shift+Z">重做</button>
           </div>
         </div>
-        <div class="import actions">
-          <label class="button">导入 SRT<input id="srt-file" type="file" accept=".srt" disabled></label>
-          <label for="language" class="sr-only">转写语言</label>
-          <select id="language" disabled><option value="zh">中文</option><option value="en">English</option><option value="auto">自动检测</option></select>
-          <button id="transcribe" type="button" disabled>自动转写</button>
-          <span id="transcribe-help" class="quiet"></span>
-          <button id="save-project" type="button" disabled>保存项目</button>
-          <span id="unsaved-hint" class="unsaved-hint" hidden>未保存</span>
-          <label class="button">恢复项目<input id="project-file" type="file" accept=".json,application/json" disabled></label>
+        <div class="editor-tools">
+          <div class="import actions">
+            <label class="button">导入 SRT<input id="srt-file" type="file" accept=".srt" disabled></label>
+            <div class="transcribe-tools">
+              <label for="language" class="sr-only">转写语言</label>
+              <select id="language" disabled><option value="zh">中文</option><option value="en">English</option><option value="auto">自动检测</option></select>
+              <button id="transcribe" type="button" disabled>自动转写</button>
+            </div>
+            <span id="transcribe-help" class="quiet"></span>
+          </div>
+          <div class="project-tools actions">
+            <div class="save-state"><button id="save-project" type="button" disabled>保存项目</button><span id="unsaved-hint" class="unsaved-hint" hidden>未保存</span></div>
+            <label class="button subtle">恢复项目<input id="project-file" type="file" accept=".json,application/json" disabled></label>
+          </div>
         </div>
         <p id="review" class="review" hidden>
           <span id="review-text"></span>
           <button id="review-locate" type="button"></button>
         </p>
-        <div class="transcript-search" role="search">
-          <label for="transcript-query">搜索原句</label>
-          <input id="transcript-query" type="search" autocomplete="off" spellcheck="false">
-          <span id="transcript-search-count"></span>
-          <button id="transcript-prev" type="button" disabled>上一处</button>
-          <button id="transcript-next" type="button" disabled>下一处</button>
+        <div class="transcript-document">
+          <div class="transcript-search" role="search" aria-label="搜索转写稿">
+            <label for="transcript-query" class="sr-only">搜索原句</label>
+            <input id="transcript-query" type="search" placeholder="搜索原句" autocomplete="off" spellcheck="false" aria-describedby="search-help transcript-search-count">
+            <span id="transcript-search-count"></span>
+            <div class="search-navigation">
+              <button id="transcript-prev" class="subtle" type="button" title="上一处（Shift + Enter）" disabled>上一处</button>
+              <button id="transcript-next" class="subtle" type="button" title="下一处（Enter）" disabled>下一处</button>
+            </div>
+            <span id="search-help" class="sr-only">仅定位原句。在搜索框内按 Enter 到下一处，Shift + Enter 到上一处。</span>
+          </div>
+          <div id="transcript" class="transcript"><p class="empty-copy">加载字幕或自动转写后，点击文字定位原视频。</p></div>
         </div>
-        <div id="transcript" class="transcript"><p class="empty-copy">加载字幕或自动转写后，点击文字定位原视频。</p></div>
         <div id="selection" class="selection" hidden>
-          <p id="selected-text"></p>
-          <p id="cut-estimate" class="cut-estimate" hidden></p>
-          <div class="actions">
-            <label>起点（秒）<input id="start" type="number" min="0" step="0.000001"></label>
-            <button id="mark-start" type="button">设为起点</button>
-            <label>终点（秒）<input id="end" type="number" min="0" step="0.000001"></label>
-            <button id="mark-end" type="button">设为终点</button>
+          <div class="selection-heading">
+            <span>选区范围 · 源片时间</span>
             <button id="correct" type="button">修正文字</button>
           </div>
-          <div class="cut-actions">
-            <button id="listen" type="button">复听</button>
-            <button id="remove" class="dark" type="button" title="快捷键: Delete / Backspace">剪掉区间</button>
+          <div class="actions range-fields">
+            <div class="range-field"><label>起点（秒）<input id="start" type="number" min="0" step="0.000001"></label><button id="mark-start" type="button">设为起点</button></div>
+            <div class="range-field"><label>终点（秒）<input id="end" type="number" min="0" step="0.000001"></label><button id="mark-end" type="button">设为终点</button></div>
           </div>
         </div>
       </section>
     </div>
-    <section class="suggestion-panel" aria-labelledby="suggestion-heading">
-      <div class="section-head"><h2 id="suggestion-heading">建议剪点</h2><span id="suggestion-count"></span></div>
-      <div id="suggestion-filters" class="suggestion-filters" role="tablist" aria-label="按类型查看建议" hidden></div>
-      <div id="suggestions" class="suggestions"><p class="empty-copy">载入转写稿后，在这里复听口头禅、重复句和长停顿。</p></div>
-    </section>
   </main>
+  </div>
+  <section id="selection-dock" class="selection-dock" aria-label="当前选区操作" hidden>
+    <div class="dock-inner">
+      <div class="selection-summary">
+        <p id="selected-text"></p>
+        <p id="cut-estimate" class="cut-estimate" hidden></p>
+      </div>
+      <div class="cut-actions">
+        <span class="quiet">Esc 取消选区</span>
+        <button id="listen" type="button">复听</button>
+        <button id="remove" class="dark" type="button" title="快捷键: Delete / Backspace">剪掉区间</button>
+      </div>
+    </div>
+  </section>
   <dialog id="correction">
     <form id="correct-form" method="dialog">
       <h2>修正文字</h2>
