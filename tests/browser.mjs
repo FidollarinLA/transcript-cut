@@ -148,10 +148,27 @@ try {
     node.textContent = node.dataset.original;
     delete node.dataset.original;
   });
+  const rangeFieldsClearOfDock = () => page.evaluate(() => {
+    const dock = document.querySelector('#selection-dock').getBoundingClientRect();
+    const scroll = document.querySelector('.app-scroll').getBoundingClientRect();
+    const fullyVisible = node => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0
+        && box.top >= scroll.top - 1
+        && box.bottom <= scroll.bottom + 1
+        && box.bottom <= dock.top + 1;
+    };
+    return ['#start', '#end'].every(selector => {
+      const input = document.querySelector(selector);
+      return fullyVisible(input) && fullyVisible(input.closest('label'));
+    });
+  });
   await page.locator('.row').nth(1).click();
   await page.locator('#cut-estimate').waitFor();
+  await page.evaluate(() => { document.querySelector('.app-scroll').scrollTop = 0; });
   assert.equal(await coveredByCutBar('#selected-text'), false);
   assert.equal(await coveredByCutBar('#cut-estimate'), false);
+  assert.equal(await rangeFieldsClearOfDock(), true);
   await page.evaluate(() => {
     const list = document.querySelector('#transcript');
     for (let index = 0; index < 24; index += 1) {
@@ -161,8 +178,10 @@ try {
       list.append(row);
     }
   });
+  await page.evaluate(() => { document.querySelector('.app-scroll').scrollTop = 0; });
   assert.equal(await coveredByCutBar('#selected-text'), false);
   assert.equal(await coveredByCutBar('#cut-estimate'), false);
+  assert.equal(await rangeFieldsClearOfDock(), true);
   const rowsOverlap = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('#transcript .row')];
     return rows.some((row, index) => {
