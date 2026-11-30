@@ -613,7 +613,8 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
   scroll-padding-bottom: 12px;
 }
 .editor:has(#selection:not([hidden])) .transcript {
-  max-height: clamp(10.5rem, calc(100dvh - 36rem), 26rem);
+  /* 底栏在滚动区之外。再收短转写稿，起点、终点和它们的标签才完整留在底栏上沿。 */
+  max-height: clamp(10.5rem, calc(100dvh - 39.5rem), 26rem);
   min-height: 10.5rem;
 }
 .row {
