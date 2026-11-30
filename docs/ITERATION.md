@@ -275,3 +275,10 @@
 - 验收：内置样例选中一行后，`#start`、`#end` 和它们的标签都在 `.app-scroll` 内且底边不超过 `#selection-dock` 上沿；转写稿被撑到最大高度时同样成立。剪掉「呃。」并导出后，`#status` 仍是「已剪掉区间。成片预计 00:10.000。」，下载区仍是「导出完成。导出成片不等于保存项目。」
 - 本轮不做：改导出数学或 `duration_us`、搜索语义、导入后的未保存、源片时钟、词级、多机位、`moon publish`。
 
+## 授权实片走查记录
+
+- 基线：`main` `3203e1a`（PR #31 已合并，合入后 CI 已绿）。
+- 目标：把四条授权片的许可、字幕和 Linux Chrome 走查写进 `docs/REAL_VIDEO_TESTS.md`。不改产品行为。
+- 验收：Wikipedia User Name 与 Tears of Steel 走完规定路径，计划时长、页面成片预计和 `ffprobe` 容器时长相差不到 50 毫秒。Tao 与 MCDC 普通话场没有 TimedText，依赖字幕的步骤标成未测。未测自动转写。媒体不进仓库。
+- 本轮不做：改导出数学或 `duration_us`、词级、多机位、`moon publish`。
+
