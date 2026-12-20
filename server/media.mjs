@@ -180,9 +180,22 @@ export function validateVideoFrames(segments, frameTimes) {
   }
 }
 
+function segmentLeadPts(frameTimes, start_us, end_us) {
+  let lead = null;
+  for (const pts of frameTimes) {
+    if (pts <= start_us) lead = pts;
+    else {
+      if (lead === null && pts < end_us) return pts;
+      break;
+    }
+  }
+  return lead;
+}
+
 export async function exportVideo(file, plan, target, metadata) {
+  const frameTimes = await probeFrameTimes(file, metadata.video_index);
   const filters = [
-    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us),
+    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us, frameTimes),
     ...audioFilters(plan.kept, metadata.audio_index, plan.output_duration_us),
   ];
   // Re-encode without -noautorotate so FFmpeg bakes display-matrix rotation into pixels
@@ -197,22 +210,25 @@ export async function exportVideo(file, plan, target, metadata) {
   ], { timeout: 45 * 60_000 });
 }
 
-function videoFilter(segments, index, duration) {
-  const { start_us } = segments[0];
+function videoFilter(segments, index, duration, frameTimes) {
   const escape = expression => expression.replaceAll(',', '\\,');
-  const keep = segments.map(s => `between(pts,${s.start_us},${s.end_us - 1})`).join('+');
-  const shifted = s => `(PTS-(${s.start_us}-${s.output_start_us}))`;
+  // Keep the frame that is still on screen at the in-point. VFR holds make that
+  // frame's PTS earlier than the cut; dropping it would snap later frames forward.
+  const keep = segments.map(segment => {
+    const lead = segmentLeadPts(frameTimes, segment.start_us, segment.end_us) ?? segment.start_us;
+    return `gte(pts,${Math.max(0, lead - 1)})*lt(pts,${segment.end_us})`;
+  }).join('+');
+  const shifted = s => `if(lt(PTS,${s.start_us}),${s.output_start_us},PTS-(${s.start_us}-${s.output_start_us}))`;
   let mapped = shifted(segments.at(-1));
   for (let i = segments.length - 2; i >= 0; i--) {
     const segment = segments[i];
     mapped = `if(lt(PTS,${segment.end_us}),${shifted(segment)},${mapped})`;
   }
-  // Anchor every frame to the plan so encoder rounding does not accumulate at each cut.
-  const pts = `${mapped}-(STARTPTS-${start_us})`;
   const length = (duration / second).toFixed(6);
   // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
   // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
-  return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(pts)},trim=duration=${length},setpts=PTS-STARTPTS[outv]`;
+  // Do not rebase with STARTPTS: that shift is the in-point gap on VFR and desyncs audio.
+  return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(mapped)},trim=duration=${length}[outv]`;
 }
 
 function audioFilters(segments, index, duration) {

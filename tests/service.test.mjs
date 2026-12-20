@@ -412,6 +412,135 @@ test('带旋转元数据的竖屏素材导出后画面正向且无残留旋转',
   t.diagnostic('rotate 90/270 探测到显示尺寸 180x320，导出后画面正向且无残留旋转，成片约 3s');
 });
 
+async function flashTimes(file) {
+  const txt = await run(process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg', [
+    '-v', 'error', '-i', file, '-an',
+    '-vf', 'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-',
+    '-f', 'null', '-',
+  ]);
+  const flashes = [];
+  let pts = null;
+  let inFlash = false;
+  for (const line of txt.split('\n')) {
+    const stamp = line.match(/pts_time:([0-9.]+)/);
+    if (stamp) pts = Number(stamp[1]);
+    const yavg = line.match(/YAVG=([0-9.]+)/);
+    if (!yavg || pts == null) continue;
+    if (!inFlash && Number(yavg[1]) >= 180) {
+      flashes.push(pts);
+      inFlash = true;
+    } else if (inFlash && Number(yavg[1]) < 180) {
+      inFlash = false;
+    }
+  }
+  return flashes;
+}
+
+async function beepTimes(file, sampleRate) {
+  const txt = await run(process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg', [
+    '-v', 'error', '-i', file, '-vn',
+    '-af', `asetnsamples=${Math.round(sampleRate / 100)},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`,
+    '-f', 'null', '-',
+  ]);
+  const beeps = [];
+  let pts = null;
+  let inBeep = false;
+  for (const line of txt.split('\n')) {
+    const stamp = line.match(/pts_time:([0-9.]+)/);
+    if (stamp) pts = Number(stamp[1]);
+    const rms = line.match(/RMS_level=(-?[0-9.]+)/);
+    if (!rms || pts == null) continue;
+    const loud = Number(rms[1]) > -30;
+    if (!inBeep && loud) {
+      beeps.push(pts);
+      inBeep = true;
+    } else if (inBeep && !loud) {
+      inBeep = false;
+    }
+  }
+  return beeps;
+}
+
+function nearestTime(list, target) {
+  return list.reduce((best, value) => Math.abs(value - target) < Math.abs(best - target) ? value : best, list[0]);
+}
+
+function mapKeptTime(kept, sourceUs) {
+  for (const segment of kept) {
+    if (sourceUs >= segment.start_us && sourceUs < segment.end_us) {
+      return (segment.output_start_us + (sourceUs - segment.start_us)) / 1e6;
+    }
+  }
+  return null;
+}
+
+test('可变帧率多段粗剪后切点与声画仍对齐原时间轴', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-vfr-sync-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
+  const cfr = join(dir, 'sync-cfr.mp4');
+  const source = join(dir, 'sync-vfr.mp4');
+  const output = join(dir, 'sync-cut.mp4');
+  await run(ffmpeg, [
+    '-v', 'error',
+    '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30:d=8',
+    '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=44100:duration=8',
+    '-vf', "drawbox=c=white:t=fill:enable='lt(mod(t\\,1)\\,0.12)'",
+    '-af', "volume=enable='gte(mod(t\\,1)\\,0.12)':volume=0",
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', cfr,
+  ]);
+  await run(ffmpeg, [
+    '-v', 'error', '-i', cfr,
+    '-vf', "select='eq(n\\,0)+gte(t-prev_selected_t\\,if(lt(t\\,1)\\,0.033\\,0.40))'",
+    '-fps_mode', 'vfr', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy',
+    '-video_track_timescale', '1000', source,
+  ]);
+  const original = await probe(source);
+  const frames = await probeFrameTimes(source, original.video_index);
+  const gaps = frames.slice(1).map((pts, i) => pts - frames[i]);
+  assert(Math.max(...gaps) >= 300_000, `expected long VFR holds, got ${Math.max(...gaps)}`);
+  const kept = [
+    { start_us: 1_200_000, end_us: 2_800_000, output_start_us: 0 },
+    { start_us: 3_200_000, end_us: 4_800_000, output_start_us: 1_600_000 },
+    { start_us: 5_200_000, end_us: 8_000_000, output_start_us: 3_200_000 },
+  ];
+  validateVideoFrames(kept, frames);
+  await exportVideo(source, { kept, output_duration_us: 6_000_000 }, output, original);
+  const { format, streams } = JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-show_format', '-show_streams', '-of', 'json', output,
+  ]));
+  const video = streams.find(stream => stream.codec_type === 'video');
+  const audio = streams.find(stream => stream.codec_type === 'audio');
+  assert.equal(Number(video.start_time), 0);
+  assert.equal(Number(audio.start_time), 0);
+  assert(Math.abs(Number(format.duration) - 6) <= 0.042, JSON.stringify({ format, video, audio }));
+  assert(Math.abs(Number(video.duration) - Number(audio.duration)) <= 0.042, JSON.stringify({ video, audio }));
+  const sourceFlashes = await flashTimes(source);
+  const outputFlashes = await flashTimes(output);
+  const outputBeeps = await beepTimes(output, 44100);
+  const sourceBeeps = await beepTimes(source, 44100);
+  assert(sourceFlashes.length >= 2 && sourceBeeps.length >= 4, JSON.stringify({ sourceFlashes, sourceBeeps }));
+  const offsets = [];
+  for (const sourceFlash of sourceFlashes) {
+    const expected = mapKeptTime(kept, Math.round(sourceFlash * 1e6));
+    if (expected == null) continue;
+    const flash = nearestTime(outputFlashes, expected);
+    const beep = nearestTime(outputBeeps, expected);
+    const flashErr = Math.round((flash - expected) * 1000);
+    const av = Math.round((beep - flash) * 1000);
+    offsets.push({ sourceFlash, expected, flash, beep, flashErr, av });
+    assert(Math.abs(flashErr) <= 40, JSON.stringify(offsets));
+    assert(Math.abs(av) <= 40, JSON.stringify(offsets));
+  }
+  assert(offsets.length >= 1, JSON.stringify({ sourceFlashes, kept }));
+  const firstPts = (await run(ffprobe, [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', output,
+  ])).trim().split('\n')[0].split(',')[0];
+  assert.equal(Number(firstPts), 0);
+  t.diagnostic(`VFR 多段成片同步点 ${JSON.stringify(offsets)}，容器 ${format.duration}s`);
+});
+
 test('可变帧率且帧间隔不均匀时，剪切导出仍与计划对齐', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-vfr-timing-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
