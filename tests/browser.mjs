@@ -722,7 +722,14 @@ try {
   assert.equal(await page.locator('.row').count(), 0);
   assert.equal(await page.locator('#filename').textContent(), 'drop-sample.mp4');
 
+  const extraBlank = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n多余空行前。\n\n\n2\n00:00:00,400 --> 00:00:00,600\n多余空行后。\n');
+  await dropped('extra-blank.srt', 'application/x-subrip', extraBlank);
+  await page.getByRole('status').filter({ hasText: '已导入 2 个句段' }).waitFor();
+  await page.getByRole('button', { name: '多余空行前。' }).waitFor();
+  await page.getByRole('button', { name: '多余空行后。' }).waitFor();
+
   const clip = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n拖放进来的一句。\n');
+  page.once('dialog', dialog => dialog.accept());
   await dropped('clip.srt', 'application/x-subrip', clip);
   await page.getByRole('status').filter({ hasText: '已导入 1 个句段' }).waitFor();
   await page.getByRole('button', { name: '拖放进来的一句。' }).waitFor();
