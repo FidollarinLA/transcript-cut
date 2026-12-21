@@ -99,8 +99,12 @@ function timestamp(hours, minutes, seconds, millis) {
 
 export function parseSrt(input, duration) {
   const spans = [];
-  const blocks = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n/);
-  if (blocks.length === 1 && !blocks[0]) throw new Error('没有可导入的字幕，请检查是否识别到人声');
+  // 条目之间多出来的空行只当分隔，不当成空白字幕。
+  const blocks = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+    .split(/\n[ \t]*\n/)
+    .map(block => block.trim())
+    .filter(Boolean);
+  if (!blocks.length) throw new Error('没有可导入的字幕，请检查是否识别到人声');
   if (blocks.length > 5000) throw new Error('字幕片段超过 5000 条');
   for (const block of blocks) {
     const lines = block.split('\n');
