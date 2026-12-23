@@ -170,11 +170,13 @@ export async function probeFrameTimes(file, videoIndex) {
   return times.sort((a, b) => a - b);
 }
 
-export function validateVideoFrames(segments, frameTimes) {
-  let frame = 0;
+export function validateVideoFrames(segments, frameTimes, videoEndUs) {
   for (const [index, segment] of segments.entries()) {
-    while (frame < frameTimes.length && frameTimes[frame] < segment.start_us) frame++;
-    if (!(frameTimes[frame] < segment.end_us)) {
+    const covered = frameTimes.some((pts, frame) => {
+      const displayEnd = frame + 1 < frameTimes.length ? frameTimes[frame + 1] : videoEndUs;
+      return pts < segment.end_us && displayEnd > segment.start_us;
+    });
+    if (!covered) {
       throw new Error(`第 ${index + 1} 个保留片段没有视频帧，请扩大区间或调整切点`);
     }
   }
@@ -206,8 +208,19 @@ export async function exportVideo(file, plan, target, metadata) {
     '-map', '[outv]', '-map', '[outa]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     '-metadata:s:v:0', 'rotate=0',
-    '-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr', '-movflags', '+faststart', target,
+    '-fps_mode', 'cfr', '-movflags', '+faststart', target,
   ], { timeout: 45 * 60_000 });
+}
+
+function lastMappedPts(segments, frameTimes) {
+  const segment = segments.at(-1);
+  let last = segmentLeadPts(frameTimes, segment.start_us, segment.end_us);
+  for (const pts of frameTimes) {
+    if (pts >= segment.start_us && pts < segment.end_us) last = pts;
+  }
+  if (last == null) return 0;
+  if (last < segment.start_us) return segment.output_start_us;
+  return last - segment.start_us + segment.output_start_us;
 }
 
 function videoFilter(segments, index, duration, frameTimes) {
@@ -225,10 +238,13 @@ function videoFilter(segments, index, duration, frameTimes) {
     mapped = `if(lt(PTS,${segment.end_us}),${shifted(segment)},${mapped})`;
   }
   const length = (duration / second).toFixed(6);
-  // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
-  // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
   // Do not rebase with STARTPTS: that shift is the in-point gap on VFR and desyncs audio.
-  return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(mapped)},trim=duration=${length}[outv]`;
+  // fps fills a VFR hold: the on-screen frame lasts until the next timestamp, and a kept
+  // interval that ends inside that hold must keep the picture for the whole interval.
+  // Pad only the missing tail, including a video track shorter than the plan.
+  const missing = Math.max(0, duration - lastMappedPts(segments, frameTimes));
+  const tail = missing > 0 ? `,tpad=stop_mode=clone:stop_duration=${(missing / second).toFixed(6)}` : '';
+  return `[0:${index}]settb=AVTB,select=${escape(keep)},setpts=${escape(mapped)},fps=60${tail},trim=duration=${length}[outv]`;
 }
 
 function audioFilters(segments, index, duration) {

@@ -205,7 +205,7 @@ async function route(req, res) {
       const id = await startJob(asset, 'export', async (dir, setStage) => {
         setStage('check', 0.1);
         asset.frameTimes ??= await probeFrameTimes(asset.file, asset.metadata.video_index);
-        validateVideoFrames(plan.kept, asset.frameTimes);
+        validateVideoFrames(plan.kept, asset.frameTimes, asset.metadata.video_duration_us ?? asset.metadata.duration_us);
         setStage('encode', 0.2);
         await exportVideo(asset.file, plan, join(dir, 'encoding.mp4'), asset.metadata);
         setStage('write', 0.9);
