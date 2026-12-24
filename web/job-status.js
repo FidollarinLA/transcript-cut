@@ -8,6 +8,10 @@ const stages = {
     transcribe: '正在本机转写，完成时间不确定',
     finish: '正在整理转写结果',
   },
+  convert: {
+    convert: '正在本机转换格式，完成时间不确定',
+    open: '正在核对转换后的 MP4',
+  },
 };
 
 export function jobStageText(kind, stage) {
