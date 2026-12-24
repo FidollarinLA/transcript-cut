@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exportVideo, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
+import { convertToEditorMp4, exportVideo, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
 import { appendTrackDurationTip, time } from '../web/status-tip.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -437,4 +437,57 @@ test('可变帧率且帧间隔不均匀时，剪切导出仍与计划对齐', { 
   const edited = await probe(output);
   assert(Math.abs(edited.duration_us - 4_000_000) < 42_000, JSON.stringify(edited));
   t.diagnostic(`不均匀 VFR 源帧 ${frames.length}，成片 ${edited.duration_us / 1e6}s`);
+});
+
+test('探测拒绝的 WebM 可在本机转成编辑器能打开的 MP4', { timeout: 60_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-convert-'));
+  const service = spawn(process.execPath, ['server/index.mjs'], {
+    env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
+  });
+  const exit = once(service, 'exit');
+  t.after(async () => {
+    service.kill();
+    await exit;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const [startup] = await Promise.race([
+    once(service.stdout, 'data'),
+    exit.then(([code]) => { throw new Error(`服务器启动失败 ${code}`); }),
+  ]);
+  const base = startup.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const webm = join(dir, 'reject.webm');
+  await run(ffmpeg, [
+    '-v', 'error',
+    '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v', 'libvpx', '-c:a', 'libvorbis', webm,
+  ]);
+  await assert.rejects(() => probe(webm), { message: /H\.264/ });
+  const convertedDirect = join(dir, 'direct.mp4');
+  await convertToEditorMp4(webm, convertedDirect);
+  const direct = await probe(convertedDirect);
+  assert.equal(direct.duration_us > 1_500_000 && direct.duration_us < 2_500_000, true, JSON.stringify(direct));
+  const rejected = await fetch(base + '/api/assets', { method: 'POST', body: await readFile(webm) });
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /H\.264/);
+  const started = await fetch(base + '/api/convert', { method: 'POST', body: await readFile(webm) });
+  const jobStart = await started.json();
+  assert.equal(started.status, 202, JSON.stringify(jobStart));
+  let job;
+  for (let attempts = 0; attempts < 200; attempts++) {
+    job = await (await fetch(`${base}/api/jobs/${jobStart.id}`)).json();
+    if (job.state !== 'running') break;
+    assert.match(job.stage, /^(convert|open)$/);
+    await delay(150);
+  }
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.equal(job.result.converted, true);
+  const media = await fetch(base + job.result.media_url);
+  assert.equal(media.status, 200);
+  const imported = join(dir, 'opened.mp4');
+  await writeFile(imported, Buffer.from(await media.arrayBuffer()));
+  const metadata = await probe(imported);
+  assert.equal(metadata.duration_us, job.result.duration_us);
+  t.diagnostic(`WebM 已转成 ${metadata.duration_us / 1e6}s 的 H.264/AAC MP4`);
 });
