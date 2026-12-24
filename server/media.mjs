@@ -105,7 +105,7 @@ export function parseSrt(input, duration) {
   for (const block of blocks) {
     const lines = block.split('\n');
     if (/^\d+$/.test(lines[0].trim())) lines.shift();
-    const times = lines.shift()?.trim().match(/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})\s+-->\s+(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})(?:\s+.*)?$/);
+    const times = lines.shift()?.trim().match(/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{1,3})\s+-->\s+(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{1,3})(?:\s+.*)?$/);
     const text = lines.join(' ').trim();
     if (!times || !text) throw new Error('SRT 包含无效时间码或空白字幕');
     const start_us = timestamp(...times.slice(1, 5));
