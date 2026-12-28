@@ -23,6 +23,9 @@ import { editActionNotice } from '/edit-notice.js';
 import { selectionRangeStyle } from '/selection-range.js';
 import { cutVisibleText } from '/cut-visible.js';
 import { cutEstimateText, exportFinishedText, skippedPlayheadUs } from '/edit-preview.js';
+import { plainMediaError } from '/media-error.js';
+import { cutAlreadyRemoved, redundantCutNotice } from '/redundant-cut.js';
+import { srtImportNotice } from '/srt-import.js';
 import { stepHit, transcriptHitIndexes, transcriptSearchLabel } from '/transcript-search.js';
 import { matchShortcut } from '/shortcuts.js';
 import { shortcutHelp } from '/shortcuts.js';
@@ -100,7 +103,7 @@ const freshHistory = () => ({ operations: [], cursor: 0 });
 const state = {
   asset: null, spans: [], history: freshHistory(), plan: null,
   suggestions: [], selection: null, revision: 0, whisper: false,
-  busy: false, exporting: false, listenUntil: null,
+  busy: false, exporting: false, exportJobId: '', listenUntil: null,
 };
 let rows = new Map();
 let activeRow;
@@ -157,10 +160,7 @@ const assetPath = action => `/api/assets/${state.asset.id}/${action}`;
 
 function readableError(error) {
   const message = error instanceof Error ? error.message : String(error ?? '操作未能完成');
-  if (/Invalid data found when processing input|moov atom not found|Invalid argument/i.test(message)) {
-    return '无法读取这个视频。请导入可播放的 MP4，或其他格式先用「转换并导入」。';
-  }
-  return message;
+  return plainMediaError(message);
 }
 
 function notice(text, error = false) {
@@ -285,7 +285,7 @@ function element(tag, className, text) {
 }
 
 function covered(start, end) {
-  return state.plan.deleted.some(cut => cut.start_us <= start && cut.end_us >= end);
+  return cutAlreadyRemoved(state.plan.deleted, start, end);
 }
 
 function paintCutVisible(plan, asset) {
@@ -688,6 +688,11 @@ function showJob(assetId, kind, stage) {
     : kind === 'convert'
       ? '转换在本机完成，完成后会打开 MP4。'
       : '可以先看原视频。';
+  const cancel = el('job-cancel');
+  if (cancel) {
+    cancel.hidden = kind !== 'export';
+    cancel.disabled = kind === 'export' && !state.exportJobId;
+  }
 }
 
 function hideJob() {
@@ -697,6 +702,8 @@ function hideJob() {
   banner.removeAttribute('aria-busy');
   el('job-text').textContent = '';
   el('job-note').textContent = '';
+  const cancel = el('job-cancel');
+  if (cancel) cancel.hidden = true;
 }
 
 function abandonJobView() {
@@ -718,7 +725,12 @@ async function waitForJob(id, assetId, kind) {
       if (!job || typeof job.state !== 'string') throw new Error(jobPollError(new Error('无法读取')));
       if (state.asset?.id === assetId) showJob(assetId, kind, job.stage);
       if (job.state === 'done') return job.result;
-      if (job.state === 'failed') throw new Error(job.error || '处理未能完成');
+      if (job.state === 'cancelled') {
+        const error = new Error(job.error || '已取消导出。当前剪辑没有改动。');
+        error.cancelled = true;
+        throw error;
+      }
+      if (job.state === 'failed') throw new Error(plainMediaError(job.error || '处理未能完成'));
       await new Promise(resolve => setTimeout(resolve, 450));
     }
   } finally {
@@ -770,7 +782,7 @@ async function waitForConvertJob(id) {
       if (!job || typeof job.state !== 'string') throw new Error(jobPollError(new Error('无法读取')));
       showJob(null, 'convert', job.stage);
       if (job.state === 'done') return job.result;
-      if (job.state === 'failed') throw new Error(job.error || '转换未能完成');
+      if (job.state === 'failed') throw new Error(plainMediaError(job.error || '转换未能完成'));
       await new Promise(resolve => setTimeout(resolve, 450));
     }
   } finally {
@@ -795,9 +807,10 @@ function convertVideo(file) {
 function importSrt(file) {
   if (!file || !allowReplacingTranscript()) return;
   void perform('正在读取字幕…', async () => {
-    const { spans } = await request(assetPath('srt'), { method: 'POST', body: file });
+    const imported = await request(assetPath('srt'), { method: 'POST', body: file });
+    const spans = imported.spans;
     replaceSpans(spans);
-    notice(`已导入 ${spans.length} 个句段。`);
+    notice(srtImportNotice(spans.length, imported.overlaps || 0));
   });
 }
 
@@ -956,6 +969,10 @@ for (const id of ['start', 'end']) el(id).addEventListener('input', () => {
 el('remove').onclick = () => {
   try {
     const [start_us, end_us] = editRange();
+    if (cutAlreadyRemoved(state.plan?.deleted, start_us, end_us)) {
+      notice(redundantCutNotice);
+      return;
+    }
     apply('apply', { kind: 'cut', span_id: '', start_us, end_us, text: '' });
   } catch (error) { notice(error.message, true); }
 };
@@ -1153,16 +1170,31 @@ el('transcript-query').addEventListener('keydown', event => {
 el('transcript-prev').onclick = () => moveSearch(-1);
 el('transcript-next').onclick = () => moveSearch(1);
 
+el('job-cancel').onclick = async () => {
+  const id = state.exportJobId;
+  if (!id) return;
+  el('job-cancel').disabled = true;
+  try {
+    await post(`/api/jobs/${id}/cancel`);
+  } catch (error) {
+    notice(readableError(error), true);
+    el('job-cancel').disabled = false;
+  }
+};
+
 el('export').onclick = async () => {
   const assetId = state.asset.id;
   const revision = state.revision;
   const ticket = ++exportTicket;
   const path = assetPath('export');
   state.exporting = true;
+  state.exportJobId = '';
   controls();
   showJob(assetId, 'export', 'check');
   try {
     const { id } = await post(path, { spans: state.spans, history: state.history });
+    state.exportJobId = id;
+    el('job-cancel').disabled = false;
     const finished = await waitForJob(id, assetId, 'export');
     if (state.asset?.id !== assetId) return;
     const label = element('span', '', `${revision === state.revision ? '成片' : '上一版成片'} · ${time(finished.duration_us)}`);
@@ -1178,10 +1210,11 @@ el('export').onclick = async () => {
     el('downloads').replaceChildren(label, ...links, note);
     el('downloads').hidden = false;
   } catch (error) {
-    if (state.asset?.id === assetId) notice(error.message, true);
+    if (state.asset?.id === assetId) notice(error.cancelled ? error.message : readableError(error), !error.cancelled);
   } finally {
     if (ticket === exportTicket) {
       state.exporting = false;
+      state.exportJobId = '';
       hideJob();
       controls();
     }

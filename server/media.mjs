@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { copyFile, link, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { plainMediaError } from '../web/media-error.js';
 
 const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
 const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
@@ -8,29 +9,52 @@ const model = process.env.WHISPER_MODEL && resolve(process.env.WHISPER_MODEL);
 export const hasModel = Boolean(model);
 const second = 1_000_000;
 
-export function run(program, args, { cwd, timeout = 120_000 } = {}) {
+function cancelledError() {
+  const error = new Error('已取消导出。当前剪辑没有改动。');
+  error.code = 'CANCELLED';
+  return error;
+}
+
+export function run(program, args, { cwd, timeout = 120_000, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(cancelledError());
+      return;
+    }
     const child = spawn(program, args, {
       cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      child.kill('SIGKILL');
     }, timeout);
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      callback(value);
+    };
+    const onAbort = () => {
+      child.kill('SIGKILL');
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-2500); });
     child.once('error', error => {
-      clearTimeout(timer);
-      reject(error);
+      finish(reject, error.code === 'ENOENT'
+        ? new Error('找不到本机的 FFmpeg 或 ffprobe。请先安装后再试。')
+        : new Error(plainMediaError(error.message)));
     });
     child.once('close', code => {
-      clearTimeout(timer);
-      if (timedOut) reject(new Error('媒体处理超时'));
-      else if (code === 0) resolve(stdout);
-      else reject(new Error(stderr.trim() || `媒体进程退出，代码 ${code}`));
+      if (timedOut) finish(reject, new Error('媒体处理超时。请换一段较短的视频，或稍后重试。'));
+      else if (signal?.aborted) finish(reject, cancelledError());
+      else if (code === 0) finish(resolve, stdout);
+      else finish(reject, new Error(plainMediaError(stderr.trim() || `媒体进程退出，代码 ${code}`)));
     });
   });
 }
@@ -131,7 +155,7 @@ function timestamp(hours, minutes, seconds, millis) {
 export function parseSrt(input, duration) {
   const spans = [];
   const blocks = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n/);
-  if (blocks.length === 1 && !blocks[0]) throw new Error('没有可导入的字幕，请检查是否识别到人声');
+  if (blocks.length === 1 && !blocks[0]) throw new Error('这份字幕是空的。请换一份带时间的 SRT。');
   if (blocks.length > 5000) throw new Error('字幕片段超过 5000 条');
   for (const block of blocks) {
     const lines = block.split('\n');
@@ -186,11 +210,11 @@ export function validateOutput(plan, metadata) {
   }
 }
 
-export async function probeFrameTimes(file, videoIndex) {
+export async function probeFrameTimes(file, videoIndex, options = {}) {
   const packets = await run(ffprobe, [
     '-v', 'error', '-select_streams', String(videoIndex),
     '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file,
-  ]);
+  ], options);
   const times = [];
   for (const line of packets.split('\n')) {
     const pts = line.split(',', 1)[0].trim();
@@ -223,8 +247,8 @@ function segmentLeadPts(frameTimes, start_us, end_us) {
   return lead;
 }
 
-export async function exportVideo(file, plan, target, metadata) {
-  const frameTimes = await probeFrameTimes(file, metadata.video_index);
+export async function exportVideo(file, plan, target, metadata, options = {}) {
+  const frameTimes = await probeFrameTimes(file, metadata.video_index, options);
   const filters = [
     videoFilter(plan.kept, metadata.video_index, plan.output_duration_us, frameTimes),
     ...audioFilters(plan.kept, metadata.audio_index, plan.output_duration_us),
@@ -238,7 +262,7 @@ export async function exportVideo(file, plan, target, metadata) {
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     '-metadata:s:v:0', 'rotate=0',
     '-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr', '-movflags', '+faststart', target,
-  ], { timeout: 45 * 60_000 });
+  ], { timeout: 45 * 60_000, signal: options.signal });
 }
 
 function videoFilter(segments, index, duration, frameTimes) {

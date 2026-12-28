@@ -698,6 +698,8 @@ try {
 
   await dropped('fake.mp4', 'video/mp4', Buffer.from('not a video'));
   await page.locator('#status.error').waitFor();
+  assert.match(await page.locator('#status').textContent(), /无法读取这个视频/);
+  assert.doesNotMatch(await page.locator('#status').textContent(), /\/tmp\/|moov atom|Invalid data/i);
   assert.doesNotMatch(await page.locator('#status').textContent(), /视频已导入/);
   assert.equal(await page.locator('#filename').textContent(), '未导入视频');
   assert.equal(await page.locator('#player').isHidden(), true);
@@ -1353,6 +1355,8 @@ try {
   await page.locator('#job-text').filter({ hasText: '正在编码成片，完成时间不确定' }).waitFor();
   assert.equal(await page.locator('#job-note').textContent(), '仍可继续编辑。');
   assert.equal(await page.locator('#job-banner').isHidden(), false);
+  assert.equal(await page.locator('#job-cancel').isHidden(), false);
+  assert.equal(await page.locator('#job-cancel').textContent(), '取消导出');
   assert.doesNotMatch(await page.locator('#job-banner').innerText(), /%/);
   assert.equal(await page.locator('#job-wait').getAttribute('aria-valuenow'), null);
   assert.equal(await page.locator('#job-wait').getAttribute('aria-valuemin'), null);
@@ -1400,6 +1404,7 @@ try {
   assert.match(await page.locator('#export-note').textContent(), /导出完成。导出成片不等于保存项目。/);
   assert.equal(await page.locator('[role="status"]').count(), 1);
   assert.equal(await page.locator('#job-banner').isHidden(), true);
+  assert.equal(await page.locator('#job-cancel').isHidden(), true);
   assert.match(await page.locator('#export-version').textContent(), /上一版成片/);
   await page.getByRole('link', { name: '下载 SRT' }).waitFor();
   assert.doesNotMatch(await page.locator('#status').textContent(), /%/);
