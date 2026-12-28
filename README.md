@@ -58,6 +58,16 @@ node server/index.mjs
 
 Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪后会打开浏览器；请保持启动窗口开着。
 
+不开浏览器时，可以用命令行检查字幕、列出建议，或按剪点写出成片字幕：
+
+```bash
+moon run cmd/main --target js -- check tests/demo.srt
+moon run cmd/main --target js -- suggest tests/demo.srt
+moon run cmd/main --target js -- cut tests/demo.srt 2 4
+```
+
+预期输出在 [`examples/cli/`](examples/cli/)。坏字幕返回非零退出码，并写明第几行。命令行不调用 FFmpeg。
+
 导入自己的文件时，使用一条 H.264 视频轨、一条 AAC 音频轨、起点为 0 秒的 MP4，再配一份时间对齐的 UTF-8 SRT 或 WebVTT。时间码毫秒可以是 1 到 3 位，按整数毫秒读取，例如 `,40` 是 40 毫秒。条目之间多出来的空行可以导入。坏字幕会写明第几行。也可以把 MP4、SRT、WebVTT 或项目 JSON 拖进窗口。若手头是 WebM、OGV 或其他当前探测会拒绝的视频，点 **转换并导入**，由本机 FFmpeg 转成上述 MP4 后再打开剪辑。一次只处理一条素材。
 
 ## 剪的时候
