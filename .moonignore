@@ -1,0 +1,10 @@
+# Publish the MoonBit library, its example, licence and docs.
+# Keep the local editor, host scripts, tests and UI media out of the archive.
+/web/
+/server/
+/scripts/
+/tests/
+/package.json
+/启动文字剪视频.cmd
+/docs/*.png
+/examples/minimal/pkg.generated.mbti

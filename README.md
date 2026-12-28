@@ -5,7 +5,7 @@
 [![Check](https://github.com/FidollarinLA/transcript-cut/actions/workflows/check.yml/badge.svg)](https://github.com/FidollarinLA/transcript-cut/actions/workflows/check.yml)
 [MIT](LICENSE)
 
-本机编辑器 · 句段粗剪 · 包名 `local/transcript_cut` · 尚未发布到 Mooncakes
+本机编辑器 · 句段粗剪 · 包名 `FidollarinLA/transcript_cut` · 尚未发布到 Mooncakes
 
 ## 为什么用它
 
@@ -125,6 +125,48 @@ npm test
 
 浏览器冒烟另需 `PLAYWRIGHT_MODULE` 和 `CHROME_BIN`，然后运行 `node tests/browser.mjs`。CI 锁定 `playwright-core@1.62.1`。日常启动不安装 npm 依赖。
 
+## 作为 MoonBit 库使用
+
+模块发布到 mooncakes.io 之后，可以在另一个 MoonBit 项目里加入依赖并调用剪辑核心：
+
+```bash
+moon add FidollarinLA/transcript_cut@0.1.0
+```
+
+在使用它的包的 `moon.pkg` 中导入：
+
+```moonbit
+import {
+  "FidollarinLA/transcript_cut/core",
+}
+```
+
+然后按半开微秒区间计算剪辑计划，例如在 6 秒容器上剪掉 `[1s, 3s)`：
+
+```moonbit
+///|
+fn main {
+  try {
+    let history = @core.History::new().apply(
+      @core.Operation::cut(1000000L, 3000000L),
+    )
+    let result = @core.plan(
+      6000000L,
+      [{ id: "kept", start_us: 4000000L, end_us: 6000000L, text: "保留" }],
+      history,
+    )
+    let plan = result.plan
+    println(
+      "kept \{plan.kept.length()} segments, output_duration_us=\{plan.output_duration_us}",
+    )
+  } catch {
+    @core.Invalid(message) => println("invalid plan: \{message}")
+  }
+}
+```
+
+仓库里的 `examples/minimal` 是同一调用方式的完整例子。发布前，这个模块还不能从 mooncakes.io 安装。
+
 ## 许可和发布状态
 
-[MIT](LICENSE)。`moon.mod` 里的包名仍是 `local/transcript_cut`。官方 Mooncakes 名称还没有确认，这个仓库也还没有执行 `moon publish`。
+[MIT](LICENSE)。`moon.mod` 里的包名是 `FidollarinLA/transcript_cut`。这个仓库还没有执行 `moon publish`。
