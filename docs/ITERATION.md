@@ -2,6 +2,16 @@
 
 只记录每一轮已公开的目标与验收。不收录内部交接稿。
 
+## MoonBit 命令行
+
+- 基线：字幕核心 PR 的分支。
+- 目标：不开浏览器也能检查字幕、列出建议、按剪点输出成片字幕和保留段。命令行不调用 FFmpeg。
+- 验收：
+  - 用 `tests/demo.srt` 运行 `check`、`suggest`、`cut`，输出与 `examples/cli/` 中的预期一致。
+  - 坏字幕返回非零退出码，并写明第几行。
+  - 同一组剪点下，命令行和编辑器导出的 SRT 相同。
+- 本轮不做：调用 FFmpeg 导出画面、词级切点、`moon publish`。
+
 ## 字幕读写进 MoonBit 核心
 
 - 基线：`cursor/import-defects-fcdd` `f53f000905321cb49f3ed25f87b2ace8d8707445`（PR #43）。

@@ -13,3 +13,7 @@ repository = "https://github.com/FidollarinLA/transcript-cut"
 readme = "README.md"
 
 keywords = [ "video", "transcript", "rough-cut", "editor" ]
+
+import {
+  "moonbitlang/x@0.5.10",
+}

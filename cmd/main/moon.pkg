@@ -1,0 +1,7 @@
+import {
+  "FidollarinLA/transcript_cut/core",
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

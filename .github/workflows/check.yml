@@ -70,6 +70,16 @@ jobs:
           OUT_WASM=$(moon run examples/minimal --target wasm-gc)
           echo "$OUT_WASM"
           diff -u <(echo "$EXPECTED") <(echo "$OUT_WASM")
+      - name: Run command-line tool
+        run: |
+          moon run cmd/main --target js -- check tests/demo.srt | diff -u examples/cli/check.txt -
+          moon run cmd/main --target js -- suggest tests/demo.srt | diff -u examples/cli/suggest.txt -
+          moon run cmd/main --target js -- cut tests/demo.srt 2 4 | diff -u examples/cli/cut.txt -
+          printf '1\n00:00:91,100 --> 00:00:01,040\n你好\n' > /tmp/bad-cli.srt
+          if moon run cmd/main --target js -- check /tmp/bad-cli.srt; then
+            echo "bad SRT should fail" >&2
+            exit 1
+          fi
       - name: Build and run media tests
         run: npm test
       - name: Install Chrome and Playwright for browser smoke
