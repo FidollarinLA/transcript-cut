@@ -43,7 +43,9 @@
 
 - `remap_captions(spans, kept, corrections)`：把字幕映射到保留段，标记跨切点的需复核句，应用修改文字并剔除空字幕。
 - `serialize_srt(captions)`：把字幕数组格式化成 SRT。
-- `suggest(spans)`：探测口头禅（中英文语气助词，英文忽略大小写）、重复句（标点和字母大小写归一化后比对）和静音长停顿（至少 1.8 秒）。`reason` 会写明原因；停顿会区分片头和相邻两句。
+- `suggest(spans)`：探测口头禅（中英文语气助词，英文忽略大小写）、重复句（标点和字母大小写归一化后比对）和静音长停顿（至少 1.8 秒）。`reason` 会写明原因；停顿会区分片头和相邻两句。默认在停顿两侧各留 0.25 秒。
+- `suggest_with_rules(spans, rules)`：用可调的停顿阈值、留白和口头禅词表生成同样三类建议。空词表不再标口头禅。留白吃掉整段停顿时不列出该停顿。建议只定位，不改剪辑计划。
+- `Operation::cut_many(cuts)`：把多段剪除收成一步历史，一次撤销即可全部恢复。
 - `Suggestion` 包含 `kind`、`span_id`、`start_us`、`end_us` 和 `reason`，并有 `duration()`、`contains(ts)`、`to_interval()` 和 `explain()`。
 
 ## JSON
