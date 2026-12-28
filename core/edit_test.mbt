@@ -866,12 +866,12 @@ test "validate_video_frames and Plan video frame validation" {
 
   // Valid: both segments contain frames
   let valid_frames : Array[Int64] = [500000L, 1500000L, 4500000L, 5500000L]
-  @core.validate_video_frames(segments, valid_frames)
+  @core.validate_video_frames(segments, valid_frames, 6000000L)
 
-  // Missing frame in segment 2
-  let missing_seg2 : Array[Int64] = [500000L, 2500000L, 7000000L]
+  // Missing picture in segment 2: the last earlier frame ends at 4s
+  let missing_seg2 : Array[Int64] = [500000L, 1500000L, 4000000L]
   let mut caught = false
-  @core.validate_video_frames(segments, missing_seg2) catch {
+  @core.validate_video_frames(segments, missing_seg2, 4000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(
@@ -883,7 +883,7 @@ test "validate_video_frames and Plan video frame validation" {
 
   // Missing frame in segment 1 (empty frames)
   caught = false
-  @core.validate_video_frames(segments, []) catch {
+  @core.validate_video_frames(segments, [], 6000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(
@@ -892,6 +892,12 @@ test "validate_video_frames and Plan video frame validation" {
     }
   }
   assert_true(caught)
+
+  // A hold that started before the in-point still covers the kept range
+  let held : Array[@core.Segment] = [
+    { start_us: 2200000L, end_us: 2400000L, output_start_us: 0L, },
+  ]
+  @core.validate_video_frames(held, [0L, 2000000L, 3000000L], 6000000L)
 
   // Plan level validate_video_frames
   let plan_res = @core.execute({
@@ -914,10 +920,10 @@ test "validate_video_frames and Plan video frame validation" {
       operation: None,
       rules: None,
     }).plan
-  plan_res.validate_video_frames(valid_frames)
+  plan_res.validate_video_frames(valid_frames, 6000000L)
 
   caught = false
-  plan_res.validate_video_frames(missing_seg2) catch {
+  plan_res.validate_video_frames(missing_seg2, 4000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(

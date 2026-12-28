@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "FidollarinLA/transcript_cut/core"
 
 import {
@@ -12,11 +12,21 @@ pub fn dispatch(String) -> String
 
 pub fn execute(Request) -> EditResult raise Invalid
 
+pub fn export_filter_complex(Array[Segment], Int32, Int32, Int64, Array[Int64]) -> String raise Invalid
+
 pub fn find_span_at(Array[Span], Int64) -> Span?
 
 pub fn find_span_by_id(Array[Span], String) -> Span?
 
+pub fn is_variable_frame_rate(Array[Int64]) -> Bool
+
 pub fn merge_intervals(Array[Interval]) -> Array[Interval]
+
+pub fn overlapping_cue_count(Array[Span]) -> Int32
+
+pub fn parse_subtitles(String, Int64) -> Array[Span] raise Invalid
+
+pub fn parse_subtitles_json(String, String) -> String
 
 pub fn plan(Int64, Array[Span], History) -> EditResult raise Invalid
 
@@ -24,13 +34,17 @@ pub fn remap_captions(Array[Span], Array[Segment], Map[String, String]) -> (Arra
 
 pub fn serialize_srt(Array[Span]) -> String
 
+pub fn serialize_vtt(Array[Span]) -> String
+
 pub fn suggest(Array[Span]) -> Array[Suggestion]
 
 pub fn suggest_with_rules(Array[Span], SuggestRules) -> Array[Suggestion]
 
+pub fn validate_export_output(Array[Segment], Double) -> Unit raise Invalid
+
 pub fn validate_suggest_rules(SuggestRules) -> Unit raise Invalid
 
-pub fn validate_video_frames(Array[Segment], Array[Int64]) -> Unit raise Invalid
+pub fn validate_video_frames(Array[Segment], Array[Int64], Int64) -> Unit raise Invalid
 
 // Errors
 pub suberror Invalid {
@@ -121,7 +135,7 @@ pub fn Plan::source_to_output(Self, Int64) -> Int64?
 pub fn Plan::to_json(Self) -> @json.Json
 pub fn Plan::total_deleted_us(Self) -> Int64
 pub fn Plan::validate_output(Self, Int64, Int32) -> Unit raise Invalid
-pub fn Plan::validate_video_frames(Self, Array[Int64]) -> Unit raise Invalid
+pub fn Plan::validate_video_frames(Self, Array[Int64], Int64) -> Unit raise Invalid
 
 #derive(@json.FromJson)
 pub(all) struct Request {
@@ -134,14 +148,16 @@ pub(all) struct Request {
 }
 pub fn Request::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 
-#derive(@json.ToJson)
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct Segment {
   start_us : Int64
   end_us : Int64
   output_start_us : Int64
 }
 pub fn Segment::contains(Self, Int64) -> Bool
+pub fn Segment::covers_display(Self, Array[Int64], Int64) -> Bool
 pub fn Segment::duration(Self) -> Int64
+pub fn Segment::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Segment::has_frame(Self, Array[Int64]) -> Bool
 pub fn Segment::output_contains(Self, Int64) -> Bool
 pub fn Segment::output_end_us(Self) -> Int64

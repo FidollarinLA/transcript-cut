@@ -11,7 +11,7 @@ export function classifyDrop(files) {
   const type = String(file?.type || '').toLowerCase();
   let kind = '';
   if (name.endsWith('.mp4') || type === 'video/mp4') kind = 'video';
-  else if (name.endsWith('.srt')) kind = 'srt';
+  else if (name.endsWith('.srt') || name.endsWith('.vtt') || type === 'text/vtt') kind = 'srt';
   else if (name.endsWith('.json') || type === 'application/json') kind = 'project';
   if (!kind) return { error: '请拖入 MP4、SRT 或项目 JSON。' };
   return { kind, file };

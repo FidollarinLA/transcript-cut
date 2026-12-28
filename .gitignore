@@ -1,4 +1,6 @@
 /_build/
+/.mooncakes/
 /.data/
 /node_modules/
 /examples/minimal/pkg.generated.mbti
+/cmd/main/pkg.generated.mbti

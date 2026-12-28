@@ -2,6 +2,26 @@
 
 只记录每一轮已公开的目标与验收。不收录内部交接稿。
 
+## MoonBit 命令行
+
+- 基线：字幕核心 PR 的分支。
+- 目标：不开浏览器也能检查字幕、列出建议、按剪点输出成片字幕和保留段。命令行不调用 FFmpeg。
+- 验收：
+  - 用 `tests/demo.srt` 运行 `check`、`suggest`、`cut`，输出与 `examples/cli/` 中的预期一致。
+  - 坏字幕返回非零退出码，并写明第几行。
+  - 同一组剪点下，命令行和编辑器导出的 SRT 相同。
+- 本轮不做：调用 FFmpeg 导出画面、词级切点、`moon publish`。
+
+## 字幕读写进 MoonBit 核心
+
+- 基线：`cursor/import-defects-fcdd` `f53f000905321cb49f3ed25f87b2ace8d8707445`（PR #43）。
+- 目标：SRT 和 WebVTT 的读取、写出和逐行报错放进 MoonBit 核心，替换 `server/media.mjs` 里原来的 `parseSrt` 实现。短毫秒、多余空行、空文件提示和重叠句提示保持原样。
+- 验收：
+  - 既有短毫秒、多余空行、空文件和重叠句测试继续通过。
+  - 坏时间码报错写明第几行；导入失败时当前剪辑不丢。
+  - 编辑器可以导入 WebVTT，剪一句后导出的 SRT 时间按保留段重排。
+- 本轮不做：词级切点、多机位、`moon publish`。
+
 ## 官方最小示例 CI 运行与输出断言
 
 - 基线：`main` `bf5707c`（PR #1 已合并）。
@@ -364,6 +384,13 @@
   - 浅色页底仍是 `#f6f8fa`，预览底保持深色，时间轴高度仍在 16px–24px。
   - `npm test` 与无模型浏览器冒烟通过。MoonBit 核心、SRT 解析和导出代码不改。
 - 本轮不做：新界面框架、词级切点、拖拽时间轴、多机位、`moon publish`。
+
+## 导出规则进 MoonBit 核心
+
+- 基线：`cursor/import-defects-fcdd` `f53f000`。
+- 目标：导出校验和 FFmpeg 滤镜文本由 `core/export.mbt` 生成，JavaScript 只调用 FFmpeg。`validate_video_frames` 与停帧铺满使用同一条画面覆盖规则。
+- 验收：固定剪点下新旧滤镜文本逐字相同；`moon test` 与 `tests/service.test.mjs` 通过。
+- 本轮不做：改 `parseSrt`、改导出画面、`moon publish`。
 
 ## 导入报错、取消导出和边界字幕
 
