@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exportVideo, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
+import { exportVideo, isVariableFrameRate, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
 import { appendTrackDurationTip, time } from '../web/status-tip.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -200,6 +200,34 @@ test('40 个非整帧保留段的成片误差不累积', { timeout: 30_000 }, as
   assert(Math.abs(audio - 3) <= 0.024, JSON.stringify(streams));
   assert(Math.abs(video - 3) <= 0.042, JSON.stringify(streams));
   t.diagnostic(`计划 3s，视频 ${video}s，音频 ${audio}s`);
+});
+
+test('固定帧率导出保持源片帧间隔', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-cfr-rate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
+  const source = join(dir, 'source.mp4');
+  const output = join(dir, 'output.mp4');
+  await run(ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=4',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', source,
+  ]);
+  const metadata = await probe(source);
+  const frames = await probeFrameTimes(source, metadata.video_index);
+  assert.equal(isVariableFrameRate(frames), false);
+  await exportVideo(source, {
+    kept: [{ start_us: 500_000, end_us: 3_500_000, output_start_us: 0 }],
+    output_duration_us: 3_000_000,
+  }, output, metadata);
+  const rate = JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate,nb_frames', '-of', 'json', output,
+  ])).streams[0];
+  const [num, den] = rate.avg_frame_rate.split('/').map(Number);
+  assert(Math.abs(num / den - 25) < 1, JSON.stringify(rate));
+  assert(Number(rate.nb_frames) < 100, JSON.stringify(rate));
+  t.diagnostic(`固定帧率成片 ${rate.avg_frame_rate}，${rate.nb_frames} 帧`);
 });
 
 test('可变帧率停帧区间可以保留，画面铺满该区间', { timeout: 30_000 }, async t => {
