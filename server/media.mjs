@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { copyFile, link, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { parse_subtitles } from '../_build/js/release/build/core/core.js';
 import { plainMediaError } from '../web/media-error.js';
 
 const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
@@ -148,33 +149,18 @@ export async function probe(file) {
   };
 }
 
-function timestamp(hours, minutes, seconds, millis) {
-  return (((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000 + Number(millis)) * 1000;
-}
-
 export function parseSrt(input, duration) {
-  const spans = [];
-  // 条目之间多出来的空行只当分隔，不当成空白字幕。
-  const blocks = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-    .split(/\n[ \t]*\n/)
-    .map(block => block.trim())
-    .filter(Boolean);
-  if (!blocks.length) throw new Error('这份字幕是空的。请换一份带时间的 SRT。');
-  if (blocks.length > 5000) throw new Error('字幕片段超过 5000 条');
-  for (const block of blocks) {
-    const lines = block.split('\n');
-    if (/^\d+$/.test(lines[0].trim())) lines.shift();
-    const times = lines.shift()?.trim().match(/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{1,3})\s+-->\s+(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{1,3})(?:\s+.*)?$/);
-    const text = lines.join(' ').trim();
-    if (!times || !text) throw new Error('SRT 包含无效时间码或空白字幕');
-    const start_us = timestamp(...times.slice(1, 5));
-    const end_us = timestamp(...times.slice(5, 9));
-    if (!Number.isSafeInteger(end_us) || start_us >= duration || end_us <= start_us || end_us > duration + 100_000) {
-      throw new Error('字幕时间超出视频范围，请检查字幕和视频是否匹配');
-    }
-    spans.push({ id: `span-${spans.length + 1}`, start_us, end_us: Math.min(end_us, duration), text });
+  if (!Number.isSafeInteger(duration) || duration <= 0) {
+    throw new Error('字幕时间超出视频范围，请检查字幕和视频是否匹配');
   }
-  return spans.sort((a, b) => a.start_us - b.start_us);
+  const parsed = JSON.parse(parse_subtitles(String(input), String(duration)));
+  if (parsed.error) throw new Error(parsed.error);
+  return parsed.spans.map(span => ({
+    id: span.id,
+    start_us: Number(span.start_us),
+    end_us: Number(span.end_us),
+    text: span.text,
+  }));
 }
 
 export async function makeDemo(file) {

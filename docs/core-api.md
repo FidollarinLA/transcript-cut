@@ -9,6 +9,10 @@
 - `execute(request : Request) -> EditResult raise Invalid`：根据半开微秒区间计算删除求补集、有序保留区间、字幕重算与建议候选。
 - `plan(duration_us : Int64, spans : Array[Span], history : History) -> EditResult raise Invalid`：只读计算剪辑计划，不推进编辑历史。
 - `dispatch(input : String) -> String`：面向 JS / Node 宿主的 JSON 字符串入口。边界上 Int64 时标用十进制字符串，内部完成 JSON 解析、执行与序列化往返。
+- `parse_subtitles(input : String, duration_us : Int64) -> Array[Span] raise Invalid`：读取 SRT 或 WebVTT。`duration_us <= 0` 时不做视频时长检查。报错写明第几行。空文件提示「这份字幕是空的」。
+- `parse_subtitles_json(input : String, duration_us : String) -> String`：给 JS 宿主的字幕入口，时标用十进制字符串。
+- `serialize_vtt(captions)`：把字幕数组格式化成 WebVTT。
+- `overlapping_cue_count(spans)`：统计与另一句时间重叠的句数。端点相接不算重叠。
 
 ## 双向时间轴映射
 
