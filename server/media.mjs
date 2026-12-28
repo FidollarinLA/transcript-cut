@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { copyFile, link, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parse_subtitles } from '../_build/js/release/build/core/core.js';
+import { dispatch, parse_subtitles } from '../_build/js/release/build/core/core.js';
 import { plainMediaError } from '../web/media-error.js';
 
 const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
@@ -191,13 +191,28 @@ export async function transcribe(file, taskDir, duration, language) {
   return spans;
 }
 
+function keptForCore(segments) {
+  return segments.map(segment => ({
+    start_us: segment.start_us,
+    end_us: segment.end_us,
+    output_start_us: segment.output_start_us ?? 0,
+  }));
+}
+
+function coreJson(payload) {
+  const input = JSON.stringify(payload, (key, value) => {
+    if (key === 'frame_times' && Array.isArray(value)) return value.map(String);
+    if (!key.endsWith('_us')) return value;
+    if (!Number.isSafeInteger(value)) throw new Error('无法解析编辑请求：时标必须是整数微秒');
+    return String(value);
+  });
+  const result = JSON.parse(dispatch(input));
+  if (result.error) throw new Error(result.error);
+  return result;
+}
+
 export function validateOutput(plan, metadata) {
-  if (!plan.kept.length) throw new Error('成片没有保留片段');
-  if (plan.kept.length > 100) throw new Error('当前版本最多导出 100 个保留片段');
-  const frameUs = Math.floor(second / metadata.fps);
-  if (plan.kept.some(s => s.end_us - s.start_us < frameUs)) {
-    throw new Error('有保留片段短于平均一帧，请调整切点后导出');
-  }
+  coreJson({ action: 'validate_output', kept: keptForCore(plan.kept), fps: metadata.fps });
 }
 
 export async function probeFrameTimes(file, videoIndex, options = {}) {
@@ -216,123 +231,38 @@ export async function probeFrameTimes(file, videoIndex, options = {}) {
 }
 
 export function validateVideoFrames(segments, frameTimes, videoEndUs) {
-  for (const [index, segment] of segments.entries()) {
-    const covered = frameTimes.some((pts, frame) => {
-      const displayEnd = frame + 1 < frameTimes.length ? frameTimes[frame + 1] : videoEndUs;
-      return pts < segment.end_us && displayEnd > segment.start_us;
-    });
-    if (!covered) {
-      throw new Error(`第 ${index + 1} 个保留片段没有视频帧，请扩大区间或调整切点`);
-    }
-  }
-}
-
-function segmentLeadPts(frameTimes, start_us, end_us) {
-  let lead = null;
-  for (const pts of frameTimes) {
-    if (pts <= start_us) lead = pts;
-    else {
-      if (lead === null && pts < end_us) return pts;
-      break;
-    }
-  }
-  return lead;
+  coreJson({
+    action: 'validate_video_frames',
+    kept: keptForCore(segments),
+    frame_times: frameTimes,
+    video_end_us: videoEndUs,
+  });
 }
 
 export function isVariableFrameRate(frameTimes) {
-  if (frameTimes.length < 3) return false;
-  const gaps = [];
-  for (let i = 1; i < frameTimes.length; i++) gaps.push(frameTimes[i] - frameTimes[i - 1]);
-  const sorted = [...gaps].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  // A constant-rate file can jitter by about a millisecond after timestamp rounding.
-  // A hold, a dropped frame, or a phone recording moves at least one gap farther than that.
-  return gaps.some(gap => Math.abs(gap - median) > 2_000);
+  return coreJson({ action: 'is_variable_frame_rate', frame_times: frameTimes }).variable;
 }
 
 export async function exportVideo(file, plan, target, metadata, options = {}) {
   const frameTimes = await probeFrameTimes(file, metadata.video_index, options);
-  const variable = isVariableFrameRate(frameTimes);
-  const filters = [
-    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us, frameTimes, variable),
-    ...audioFilters(plan.kept, metadata.audio_index, plan.output_duration_us),
-  ];
+  const { filter_complex, ffmpeg_args } = coreJson({
+    action: 'export_plan',
+    kept: keptForCore(plan.kept),
+    video_index: metadata.video_index,
+    audio_index: metadata.audio_index,
+    output_duration_us: plan.output_duration_us,
+    frame_times: frameTimes,
+  });
   // Re-encode without -noautorotate so FFmpeg bakes display-matrix rotation into pixels
   // and drops the leftover matrix. Adding a second transpose would rotate twice.
   // Constant-rate sources keep their own frame spacing. Only a variable-rate source
   // is written at 60 fps, which is what fills a hold that ends inside a kept interval.
-  const rate = variable
-    ? ['-fps_mode', 'cfr']
-    : ['-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr'];
   await run(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-n', '-i', file,
-    '-filter_complex', filters.join(';'),
+    '-filter_complex', filter_complex,
     '-map', '[outv]', '-map', '[outa]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     '-metadata:s:v:0', 'rotate=0',
-    ...rate, '-movflags', '+faststart', target,
+    ...ffmpeg_args, '-movflags', '+faststart', target,
   ], { timeout: 45 * 60_000, signal: options.signal });
-}
-
-function lastMappedPts(segments, frameTimes) {
-  const segment = segments.at(-1);
-  let last = segmentLeadPts(frameTimes, segment.start_us, segment.end_us);
-  for (const pts of frameTimes) {
-    if (pts >= segment.start_us && pts < segment.end_us) last = pts;
-  }
-  if (last == null) return 0;
-  if (last < segment.start_us) return segment.output_start_us;
-  return last - segment.start_us + segment.output_start_us;
-}
-
-function videoFilter(segments, index, duration, frameTimes, variable) {
-  const escape = expression => expression.replaceAll(',', '\\,');
-  // Keep the frame that is still on screen at the in-point. VFR holds make that
-  // frame's PTS earlier than the cut; dropping it would snap later frames forward.
-  const keep = segments.map(segment => {
-    const lead = segmentLeadPts(frameTimes, segment.start_us, segment.end_us) ?? segment.start_us;
-    return `gte(pts,${Math.max(0, lead - 1)})*lt(pts,${segment.end_us})`;
-  }).join('+');
-  const shifted = s => `if(lt(PTS,${s.start_us}),${s.output_start_us},PTS-(${s.start_us}-${s.output_start_us}))`;
-  let mapped = shifted(segments.at(-1));
-  for (let i = segments.length - 2; i >= 0; i--) {
-    const segment = segments[i];
-    mapped = `if(lt(PTS,${segment.end_us}),${shifted(segment)},${mapped})`;
-  }
-  const length = (duration / second).toFixed(6);
-  // Do not rebase with STARTPTS: that shift is the in-point gap on VFR and desyncs audio.
-  if (!variable) {
-    // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
-    // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
-    return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(mapped)},trim=duration=${length}[outv]`;
-  }
-  // fps fills a VFR hold: the on-screen frame lasts until the next timestamp, and a kept
-  // interval that ends inside that hold must keep the picture for the whole interval.
-  // Pad only the missing tail, including a video track shorter than the plan.
-  const missing = Math.max(0, duration - lastMappedPts(segments, frameTimes));
-  const tail = missing > 0 ? `,tpad=stop_mode=clone:stop_duration=${(missing / second).toFixed(6)}` : '';
-  return `[0:${index}]settb=AVTB,select=${escape(keep)},setpts=${escape(mapped)},fps=60${tail},trim=duration=${length}[outv]`;
-}
-
-function audioFilters(segments, index, duration) {
-  const seconds = us => (us / second).toFixed(6);
-  const length = seconds(duration);
-  const finish = `apad=whole_dur=${length},atrim=duration=${length}[outa]`;
-  const count = segments.length;
-  const filters = [];
-  if (count > 1) {
-    const branches = segments.map((_, i) => `[a${i}]`).join('');
-    filters.push(`[0:${index}]asplit=${count}${branches}`);
-  }
-  for (const [i, segment] of segments.entries()) {
-    const trim = `start=${seconds(segment.start_us)}:end=${seconds(segment.end_us)}`;
-    const input = count > 1 ? `[a${i}]` : `[0:${index}]`;
-    const output = count > 1 ? `[ca${i}]` : `,${finish}`;
-    filters.push(`${input}atrim=${trim},asetpts=PTS-STARTPTS${output}`);
-  }
-  if (count > 1) {
-    const clips = segments.map((_, i) => `[ca${i}]`).join('');
-    filters.push(`${clips}concat=n=${count}:v=0:a=1,${finish}`);
-  }
-  return filters;
 }
