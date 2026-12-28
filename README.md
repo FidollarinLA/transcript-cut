@@ -39,10 +39,10 @@
 
 ## 快速开始
 
-需要 Node.js 22+、MoonBit（已验证 `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126`）和带 `libx264` 的 FFmpeg / ffprobe。自动转写另需 `whisper` 滤镜；日常剪样例不需要它。
+需要 Node.js 22+、MoonBit（已验证 `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218`）和带 `libx264` 的 FFmpeg / ffprobe。自动转写另需 `whisper` 滤镜；日常剪样例不需要它。
 
 ```bash
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc1+3c0520448'
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc3+59b6157b9'
 export PATH="$HOME/.moon/bin:$PATH"
 
 node scripts/build.mjs
@@ -76,7 +76,7 @@ Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪
 ## 边界
 
 - 只做单条素材、句段级粗剪。没有词级切点，没有多机位、多音轨混音或批量处理。
-- 媒体限于一条 H.264 和一条 AAC、起点为 0 秒的 MP4。时长不超过 1 小时，帧率不超过 60 fps，编码宽高为偶数。非零起点会被拒绝并提示转码。固定帧率和变帧率都可以导入；导出按帧时标映射保留段，切点落在帧间隙时仍对齐原时间轴。
+- 媒体限于一条 H.264 和一条 AAC、起点为 0 秒的 MP4。时长不超过 1 小时，帧率不超过 60 fps，编码宽高为偶数。非零起点会被拒绝并提示转码。固定帧率和变帧率都可以导入。导出先按帧时标映射保留段，切点落在帧间隙时仍对齐原时间轴；间隙里仍在显示的画面会铺满保留区间。变帧率成片按 60 fps 写出，固定帧率素材保持源片帧间隔。
 - `duration_us` 是容器时长，单位是 Int64 微秒。区间是半开的 `[start, end)`。
 - 一次导出最多 100 个保留段，每段至少约一帧。截断的字幕会从成片 SRT 里略去。
 - 编辑器只监听 `127.0.0.1`。任务文件在系统临时目录，下载后自行保留。

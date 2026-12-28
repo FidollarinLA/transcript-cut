@@ -14,8 +14,34 @@ jobs:
           node-version: '24'
       - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc1+3c0520448'
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc3+59b6157b9'
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Require moonc >= 1.0.0-rc3
+        run: |
+          moonc_out=$(moonc -v)
+          printf '%s\n' "$moonc_out"
+          token=$(printf '%s\n' "$moonc_out" | awk 'NR==1 { print $1 }')
+          token=${token#v}
+          if [[ ! "$token" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-rc([0-9]+))?(\+|$) ]]; then
+            echo "Unable to parse moonc version from: $moonc_out" >&2
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}
+          minor=${BASH_REMATCH[2]}
+          patch=${BASH_REMATCH[3]}
+          rc=${BASH_REMATCH[5]}
+          below=0
+          if (( major < 1 )); then
+            below=1
+          elif (( major == 1 && minor == 0 && patch == 0 )); then
+            if [[ -n "$rc" && "$rc" -lt 3 ]]; then
+              below=1
+            fi
+          fi
+          if (( below )); then
+            echo "moonc $token is below 1.0.0-rc3" >&2
+            exit 1
+          fi
       - name: Install FFmpeg
         run: |
           sudo apt-get update
@@ -23,6 +49,7 @@ jobs:
       - name: Check MoonBit
         run: |
           moon version --all
+          moonc -v
           moon fmt --check
           moon check --target js --deny-warn
           moon check --target wasm-gc --deny-warn
