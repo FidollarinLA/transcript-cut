@@ -201,11 +201,13 @@ export async function probeFrameTimes(file, videoIndex) {
   return times.sort((a, b) => a - b);
 }
 
-export function validateVideoFrames(segments, frameTimes) {
-  let frame = 0;
+export function validateVideoFrames(segments, frameTimes, videoEndUs) {
   for (const [index, segment] of segments.entries()) {
-    while (frame < frameTimes.length && frameTimes[frame] < segment.start_us) frame++;
-    if (!(frameTimes[frame] < segment.end_us)) {
+    const covered = frameTimes.some((pts, frame) => {
+      const displayEnd = frame + 1 < frameTimes.length ? frameTimes[frame + 1] : videoEndUs;
+      return pts < segment.end_us && displayEnd > segment.start_us;
+    });
+    if (!covered) {
       throw new Error(`第 ${index + 1} 个保留片段没有视频帧，请扩大区间或调整切点`);
     }
   }
@@ -223,25 +225,53 @@ function segmentLeadPts(frameTimes, start_us, end_us) {
   return lead;
 }
 
+export function isVariableFrameRate(frameTimes) {
+  if (frameTimes.length < 3) return false;
+  const gaps = [];
+  for (let i = 1; i < frameTimes.length; i++) gaps.push(frameTimes[i] - frameTimes[i - 1]);
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  // A constant-rate file can jitter by about a millisecond after timestamp rounding.
+  // A hold, a dropped frame, or a phone recording moves at least one gap farther than that.
+  return gaps.some(gap => Math.abs(gap - median) > 2_000);
+}
+
 export async function exportVideo(file, plan, target, metadata) {
   const frameTimes = await probeFrameTimes(file, metadata.video_index);
+  const variable = isVariableFrameRate(frameTimes);
   const filters = [
-    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us, frameTimes),
+    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us, frameTimes, variable),
     ...audioFilters(plan.kept, metadata.audio_index, plan.output_duration_us),
   ];
   // Re-encode without -noautorotate so FFmpeg bakes display-matrix rotation into pixels
   // and drops the leftover matrix. Adding a second transpose would rotate twice.
+  // Constant-rate sources keep their own frame spacing. Only a variable-rate source
+  // is written at 60 fps, which is what fills a hold that ends inside a kept interval.
+  const rate = variable
+    ? ['-fps_mode', 'cfr']
+    : ['-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr'];
   await run(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-n', '-i', file,
     '-filter_complex', filters.join(';'),
     '-map', '[outv]', '-map', '[outa]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     '-metadata:s:v:0', 'rotate=0',
-    '-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr', '-movflags', '+faststart', target,
+    ...rate, '-movflags', '+faststart', target,
   ], { timeout: 45 * 60_000 });
 }
 
-function videoFilter(segments, index, duration, frameTimes) {
+function lastMappedPts(segments, frameTimes) {
+  const segment = segments.at(-1);
+  let last = segmentLeadPts(frameTimes, segment.start_us, segment.end_us);
+  for (const pts of frameTimes) {
+    if (pts >= segment.start_us && pts < segment.end_us) last = pts;
+  }
+  if (last == null) return 0;
+  if (last < segment.start_us) return segment.output_start_us;
+  return last - segment.start_us + segment.output_start_us;
+}
+
+function videoFilter(segments, index, duration, frameTimes, variable) {
   const escape = expression => expression.replaceAll(',', '\\,');
   // Keep the frame that is still on screen at the in-point. VFR holds make that
   // frame's PTS earlier than the cut; dropping it would snap later frames forward.
@@ -256,10 +286,18 @@ function videoFilter(segments, index, duration, frameTimes) {
     mapped = `if(lt(PTS,${segment.end_us}),${shifted(segment)},${mapped})`;
   }
   const length = (duration / second).toFixed(6);
-  // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
-  // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
   // Do not rebase with STARTPTS: that shift is the in-point gap on VFR and desyncs audio.
-  return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(mapped)},trim=duration=${length}[outv]`;
+  if (!variable) {
+    // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
+    // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
+    return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(mapped)},trim=duration=${length}[outv]`;
+  }
+  // fps fills a VFR hold: the on-screen frame lasts until the next timestamp, and a kept
+  // interval that ends inside that hold must keep the picture for the whole interval.
+  // Pad only the missing tail, including a video track shorter than the plan.
+  const missing = Math.max(0, duration - lastMappedPts(segments, frameTimes));
+  const tail = missing > 0 ? `,tpad=stop_mode=clone:stop_duration=${(missing / second).toFixed(6)}` : '';
+  return `[0:${index}]settb=AVTB,select=${escape(keep)},setpts=${escape(mapped)},fps=60${tail},trim=duration=${length}[outv]`;
 }
 
 function audioFilters(segments, index, duration) {

@@ -285,6 +285,38 @@
   - 既有 CFR、旋转、音画轨时长不一致和疏密切点测试继续通过。
 - 本轮不做：放开非零轨道起点、词级切点、多机位、`moon publish`。
 
+## 工具链升到 moonc 1.0.0-rc3
+
+- 基线：`main` `2c1ba14`（PR #33 已合并）。
+- 目标：CI 和文档里的编译器从 `moonc v1.0.0-rc1+3c0520448` 改到官方 latest 通道当前给出的 `moonc v1.0.0-rc3+59b6157b9`（安装参数 `1.0.0-rc3+59b6157b9`，`moon 0.1.20261218`）。CI 打印 `moonc -v`，低于 rc3 时失败。js 与 wasm-gc 仍能检查、测试并跑通最小示例。核心包改为 `pkgtype(kind: "foreign_library")`，并用 `#export_name("dispatch")` 继续导出原来的 JS 入口。
+- 验收：
+  - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
+  - CI 打印 `moonc -v`；版本低于 `1.0.0-rc3` 时失败。
+  - `npm test` 与 `tests/browser.mjs` 通过。
+- 本轮不做：界面改动、词级、多机位、`moon publish`。
+
+## 变帧率停帧区间导出仍铺满计划时长
+
+- 基线：`cursor/fix-vfr-av-sync-9820` `4fab79bbcf7cdaf4b90b0bdee4b8770667275fb8`（PR #33 未合并）。
+- 目标：保留段落在变帧率停帧内，或在停帧中结束时，成片继续显示切点当时的画面，视频轨时长贴近计划，并与音频对齐。`duration_us` 仍是容器微秒时长和半开区间。
+- 验收：
+  - 停帧内没有新帧时标的保留段可以导出；视频轨和音频轨时长与计划的偏差分别不超过 42 ms 和 24 ms。
+  - 保留段在停帧中结束时，视频轨时长贴近计划。
+  - 视频轨结束后的区间仍报「没有视频帧」。
+  - 固定帧率素材导出后仍保持源片帧间隔，不改写成 60 fps。
+  - 既有变帧率多段同步、CFR、旋转和音画轨时长不一致测试继续通过。
+- 本轮不做：放开非零轨道起点、词级切点、多机位、`moon publish`。
+
+## 模块改名为 FidollarinLA/transcript_cut
+
+- 基线：`main` `2c1ba14`（PR #33 已合并）。PR #38 尚未合并。
+- 目标：把模块名从 `local/transcript_cut` 改成 `FidollarinLA/transcript_cut`，并改掉所有引用。发布包只保留 MoonBit 库、示例、许可证和文档，不包含网页、服务和界面截图。README 补上发布后可用的 `moon add` 与调用示例。因 rc3 尚未合入主干，核心包改为 `pkgtype(kind: "foreign_library")`，并用 `#export_name("dispatch")` 继续导出原来的 JS 入口。
+- 验收：
+  - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
+  - `moon package --list` 含 `core/`、`examples/minimal/`、`LICENSE`、`README.md` 和文档，不含 `web/`、`server/` 和 `docs/*.png`。
+  - 新项目从本仓库导入 `FidollarinLA/transcript_cut/core` 能打印剪辑计划。
+- 本轮不做：执行 `moon publish`、合并其他 PR。
+
 ## 导入前本机转换
 
 - 基线：`main` `3203e1a`（PR #31 已合并）。
