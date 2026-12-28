@@ -5,7 +5,7 @@
 [![Check](https://github.com/FidollarinLA/transcript-cut/actions/workflows/check.yml/badge.svg)](https://github.com/FidollarinLA/transcript-cut/actions/workflows/check.yml)
 [MIT](LICENSE)
 
-本机编辑器 · 句段粗剪 · 包名 `local/transcript_cut` · 尚未发布到 Mooncakes
+本机编辑器 · 句段粗剪 · 包名 `FidollarinLA/transcript_cut` · 尚未发布到 Mooncakes
 
 ## 为什么用它
 
@@ -58,7 +58,7 @@ node server/index.mjs
 
 Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪后会打开浏览器；请保持启动窗口开着。
 
-导入自己的文件时，使用一条 H.264 视频轨、一条 AAC 音频轨、起点为 0 秒的 MP4，再配一份时间对齐的 UTF-8 SRT。也可以把 MP4、SRT 或项目 JSON 拖进窗口。
+导入自己的文件时，使用一条 H.264 视频轨、一条 AAC 音频轨、起点为 0 秒的 MP4，再配一份时间对齐的 UTF-8 SRT。时间码毫秒可以是 1 到 3 位，按整数毫秒读取，例如 `,40` 是 40 毫秒。条目之间多出来的空行可以导入。也可以把 MP4、SRT 或项目 JSON 拖进窗口。若手头是 WebM、OGV 或其他当前探测会拒绝的视频，点 **转换并导入**，由本机 FFmpeg 转成上述 MP4 后再打开剪辑。一次只处理一条素材。
 
 ## 剪的时候
 
@@ -76,7 +76,8 @@ Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪
 ## 边界
 
 - 只做单条素材、句段级粗剪。没有词级切点，没有多机位、多音轨混音或批量处理。
-- 媒体限于一条 H.264 和一条 AAC、起点为 0 秒的 MP4。时长不超过 1 小时，帧率不超过 60 fps，编码宽高为偶数。非零起点会被拒绝并提示转码。固定帧率和变帧率都可以导入；导出按帧时标映射保留段，切点落在帧间隙时仍对齐原时间轴。
+- 剪辑媒体限于一条 H.264 和一条 AAC、起点为 0 秒的 MP4。时长不超过 1 小时，帧率不超过 60 fps，编码宽高为偶数。非零起点会被拒绝并提示转码。固定帧率和变帧率都可以导入。导出先按帧时标映射保留段，切点落在帧间隙时仍对齐原时间轴；间隙里仍在显示的画面会铺满保留区间。变帧率成片按 60 fps 写出，固定帧率素材保持源片帧间隔。
+- **转换并导入** 在本机把当前探测拒绝、但带一条视频轨和一条音轨的文件转成上述 MP4，再打开。服务仍只监听 `127.0.0.1`。这不是批量转换。
 - `duration_us` 是容器时长，单位是 Int64 微秒。区间是半开的 `[start, end)`。
 - 一次导出最多 100 个保留段，每段至少约一帧。截断的字幕会从成片 SRT 里略去。
 - 编辑器只监听 `127.0.0.1`。任务文件在系统临时目录，下载后自行保留。
@@ -125,6 +126,48 @@ npm test
 
 浏览器冒烟另需 `PLAYWRIGHT_MODULE` 和 `CHROME_BIN`，然后运行 `node tests/browser.mjs`。CI 锁定 `playwright-core@1.62.1`。日常启动不安装 npm 依赖。
 
+## 作为 MoonBit 库使用
+
+模块发布到 mooncakes.io 之后，可以在另一个 MoonBit 项目里加入依赖并调用剪辑核心：
+
+```bash
+moon add FidollarinLA/transcript_cut@0.1.0
+```
+
+在使用它的包的 `moon.pkg` 中导入：
+
+```moonbit
+import {
+  "FidollarinLA/transcript_cut/core",
+}
+```
+
+然后按半开微秒区间计算剪辑计划，例如在 6 秒容器上剪掉 `[1s, 3s)`：
+
+```moonbit
+///|
+fn main {
+  try {
+    let history = @core.History::new().apply(
+      @core.Operation::cut(1000000L, 3000000L),
+    )
+    let result = @core.plan(
+      6000000L,
+      [{ id: "kept", start_us: 4000000L, end_us: 6000000L, text: "保留" }],
+      history,
+    )
+    let plan = result.plan
+    println(
+      "kept \{plan.kept.length()} segments, output_duration_us=\{plan.output_duration_us}",
+    )
+  } catch {
+    @core.Invalid(message) => println("invalid plan: \{message}")
+  }
+}
+```
+
+仓库里的 `examples/minimal` 是同一调用方式的完整例子。发布前，这个模块还不能从 mooncakes.io 安装。
+
 ## 许可和发布状态
 
-[MIT](LICENSE)。`moon.mod` 里的包名仍是 `local/transcript_cut`。官方 Mooncakes 名称还没有确认，这个仓库也还没有执行 `moon publish`。
+[MIT](LICENSE)。`moon.mod` 里的包名是 `FidollarinLA/transcript_cut`。这个仓库还没有执行 `moon publish`。

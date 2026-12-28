@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -98,6 +98,24 @@ try {
   await page.reload();
   await page.waitForFunction(() => document.documentElement.dataset.themeReady === 'true');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+
+  step = '转换并导入';
+  await page.goto(address);
+  assert.equal(await page.getByText('转换并导入', { exact: true }).count(), 1);
+  const convertDir = await mkdtemp(join(tmpdir(), 'transcript-cut-browser-convert-'));
+  const webmPath = join(convertDir, 'reject.webm');
+  const madeWebm = spawnSync(process.env.FFMPEG_BIN || 'ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v', 'libvpx', '-c:a', 'libvorbis', webmPath,
+  ], { encoding: 'utf8' });
+  assert.equal(madeWebm.status, 0, madeWebm.stderr || '无法生成测试 WebM');
+  await page.locator('#convert-file').setInputFiles(webmPath);
+  await page.getByRole('status').filter({ hasText: '已转换并导入' }).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('#player').readyState >= 1);
+  assert.equal(await page.locator('#filename').textContent(), 'reject.mp4');
+  assert.equal(await page.locator('#player').evaluate(video => video.videoWidth > 0), true);
 
   step = '打开样例';
   await page.goto(address);
@@ -722,7 +740,14 @@ try {
   assert.equal(await page.locator('.row').count(), 0);
   assert.equal(await page.locator('#filename').textContent(), 'drop-sample.mp4');
 
+  const extraBlank = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n多余空行前。\n\n\n2\n00:00:00,400 --> 00:00:00,600\n多余空行后。\n');
+  await dropped('extra-blank.srt', 'application/x-subrip', extraBlank);
+  await page.getByRole('status').filter({ hasText: '已导入 2 个句段' }).waitFor();
+  await page.getByRole('button', { name: '多余空行前。' }).waitFor();
+  await page.getByRole('button', { name: '多余空行后。' }).waitFor();
+
   const clip = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n拖放进来的一句。\n');
+  page.once('dialog', dialog => dialog.accept());
   await dropped('clip.srt', 'application/x-subrip', clip);
   await page.getByRole('status').filter({ hasText: '已导入 1 个句段' }).waitFor();
   await page.getByRole('button', { name: '拖放进来的一句。' }).waitFor();

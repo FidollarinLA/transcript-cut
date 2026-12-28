@@ -295,6 +295,58 @@
   - `npm test` 与 `tests/browser.mjs` 通过。
 - 本轮不做：界面改动、词级、多机位、`moon publish`。
 
+## 变帧率停帧区间导出仍铺满计划时长
+
+- 基线：`cursor/fix-vfr-av-sync-9820` `4fab79bbcf7cdaf4b90b0bdee4b8770667275fb8`（PR #33 未合并）。
+- 目标：保留段落在变帧率停帧内，或在停帧中结束时，成片继续显示切点当时的画面，视频轨时长贴近计划，并与音频对齐。`duration_us` 仍是容器微秒时长和半开区间。
+- 验收：
+  - 停帧内没有新帧时标的保留段可以导出；视频轨和音频轨时长与计划的偏差分别不超过 42 ms 和 24 ms。
+  - 保留段在停帧中结束时，视频轨时长贴近计划。
+  - 视频轨结束后的区间仍报「没有视频帧」。
+  - 固定帧率素材导出后仍保持源片帧间隔，不改写成 60 fps。
+  - 既有变帧率多段同步、CFR、旋转和音画轨时长不一致测试继续通过。
+- 本轮不做：放开非零轨道起点、词级切点、多机位、`moon publish`。
+
+## 模块改名为 FidollarinLA/transcript_cut
+
+- 基线：`main` `2c1ba14`（PR #33 已合并）。PR #38 尚未合并。
+- 目标：把模块名从 `local/transcript_cut` 改成 `FidollarinLA/transcript_cut`，并改掉所有引用。发布包只保留 MoonBit 库、示例、许可证和文档，不包含网页、服务和界面截图。README 补上发布后可用的 `moon add` 与调用示例。因 rc3 尚未合入主干，核心包改为 `pkgtype(kind: "foreign_library")`，并用 `#export_name("dispatch")` 继续导出原来的 JS 入口。
+- 验收：
+  - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
+  - `moon package --list` 含 `core/`、`examples/minimal/`、`LICENSE`、`README.md` 和文档，不含 `web/`、`server/` 和 `docs/*.png`。
+  - 新项目从本仓库导入 `FidollarinLA/transcript_cut/core` 能打印剪辑计划。
+- 本轮不做：执行 `moon publish`、合并其他 PR。
+
+## 导入前本机转换
+
+- 基线：`main` `3203e1a`（PR #31 已合并）。
+- 目标：编辑器增加可见的 **转换并导入**。用户可选择当前探测拒绝的视频，由本机 FFmpeg 转成一条 H.264、一条 AAC、起点为 0 秒的 MP4，再打开剪辑。处理留在本机，服务仍只监听 `127.0.0.1`。
+- 验收：
+  - 顶栏出现 **转换并导入**。
+  - 直接导入 WebM 仍被拒绝。经转换接口处理后，返回的 MP4 能通过现有探测，编辑器能打开。
+  - `tests/service.test.mjs` 覆盖 WebM 拒绝、本机转换和转换后探测。
+  - `tests/browser.mjs` 用转换入口打开一条测试 WebM。
+  - `README.md` 与 `CHANGELOG.md` 写明该入口，不把它写成批量、词级或多机位。
+- 本轮不做：词级、多机位、批量转换、`moon publish`。
+
+## 导入 1 到 2 位毫秒的 SRT 时间码
+
+- 基线：`main` `2c1ba1451607f7a110e856bbb81049eb894bfc02`（PR #33 已合并）。
+- 目标：导入时间码毫秒为 1 位或 2 位的 SRT。毫秒字段按整数毫秒读取，例如 `,0` 为 0 毫秒、`,40` 为 40 毫秒。已有 3 位毫秒行为保持不变。
+- 验收：
+  - `tests/core.test.mjs` 覆盖 1 位、2 位、3 位毫秒，以及句点分隔；四位毫秒、缺毫秒和空毫秒仍拒绝。
+  - 原有 UTF-8 BOM、CRLF、边界误差和坏时间码测试继续通过。
+- 本轮不做：条目之间多余空行、缺毫秒时间码、时间行和正文之间的空行、词级、多机位、`moon publish`。
+
+## 导入带多余空行的 SRT
+
+- 基线：`main` `3203e1ac0126f31025a50137ea6e3bd8113e3c1b`（PR #31 已合并）。开放 PR #32 只记录走查，#33 改导出滤镜；本轮不碰这两条路径。
+- 目标：条目之间多出来的空行不再让整份 SRT 导入失败。时间码、句文和半开区间合同不变。真正空白的字幕仍拒绝。
+- 验收：
+  - `tests/core.test.mjs` 覆盖 LF / CRLF 下条目间多余空行可导入，空白字幕和空文件仍失败。
+  - `tests/browser.mjs` 在拖入样例视频后，导入中间多一个空行的两句 SRT，状态为「已导入 2 个句段。」
+- 本轮不做：缺毫秒的时间码、时间行与正文之间的空行、改导出数学或 `duration_us`、词级、多机位、`moon publish`。
+
 ## 核心随机不变量测试与多系统检查
 
 - 基线：PR #38 的 `cursor/moonc-1-0-rc3-c091` `31e08fb`。

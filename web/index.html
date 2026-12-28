@@ -28,6 +28,7 @@
       <button id="shortcuts-help" class="subtle" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog">快捷键</button>
       <button id="demo" class="subtle" type="button">打开样例</button>
       <label class="button">导入 MP4<input id="video-file" type="file" accept=".mp4,video/mp4"></label>
+      <label class="button">转换并导入<input id="convert-file" type="file" accept="video/*,.mp4,.webm,.ogv,.ogg,.mov,.mkv,.avi,.m4v,.mpg,.mpeg"></label>
       <button id="export" class="primary" type="button" disabled>导出成片</button>
     </div>
   </header>
@@ -46,7 +47,7 @@
         <div class="screen">
           <video id="player" controls playsinline preload="metadata" hidden></video>
           <p id="cut-visible" class="cut-visible" hidden></p>
-          <button id="empty-video" class="placeholder" type="button"><span>打开样例</span><small>也可以把 MP4 拖进窗口</small></button>
+          <button id="empty-video" class="placeholder" type="button"><span>打开样例</span><small>也可以把 MP4 拖进窗口，或其他格式先转换并导入</small></button>
         </div>
         <div class="timeline-block">
           <div class="timeline-meta">

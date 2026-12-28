@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exportVideo, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
+import { convertToEditorMp4, exportVideo, isVariableFrameRate, probe, probeFrameTimes, run, validateVideoFrames } from '../server/media.mjs';
 import { appendTrackDurationTip, time } from '../web/status-tip.js';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -202,10 +202,39 @@ test('40 个非整帧保留段的成片误差不累积', { timeout: 30_000 }, as
   t.diagnostic(`计划 3s，视频 ${video}s，音频 ${audio}s`);
 });
 
-test('可变帧率素材的空帧区间会报错，可保留有帧区间', { timeout: 30_000 }, async t => {
+test('固定帧率导出保持源片帧间隔', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-cfr-rate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
+  const source = join(dir, 'source.mp4');
+  const output = join(dir, 'output.mp4');
+  await run(ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=4',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', source,
+  ]);
+  const metadata = await probe(source);
+  const frames = await probeFrameTimes(source, metadata.video_index);
+  assert.equal(isVariableFrameRate(frames), false);
+  await exportVideo(source, {
+    kept: [{ start_us: 500_000, end_us: 3_500_000, output_start_us: 0 }],
+    output_duration_us: 3_000_000,
+  }, output, metadata);
+  const rate = JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate,nb_frames', '-of', 'json', output,
+  ])).streams[0];
+  const [num, den] = rate.avg_frame_rate.split('/').map(Number);
+  assert(Math.abs(num / den - 25) < 1, JSON.stringify(rate));
+  assert(Number(rate.nb_frames) < 100, JSON.stringify(rate));
+  t.diagnostic(`固定帧率成片 ${rate.avg_frame_rate}，${rate.nb_frames} 帧`);
+});
+
+test('可变帧率停帧区间可以保留，画面铺满该区间', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-vfr-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
   const file = join(dir, 'variable.mp4');
   const output = join(dir, 'edited.mp4');
   await run(ffmpeg, [
@@ -216,16 +245,55 @@ test('可变帧率素材的空帧区间会报错，可保留有帧区间', { tim
   ]);
   const original = await probe(file);
   const frames = await probeFrameTimes(file, original.video_index);
-  assert.throws(() => validateVideoFrames([{ start_us: 2_200_000, end_us: 2_400_000 }], frames), /没有视频帧/);
+  const videoEnd = original.video_duration_us ?? original.duration_us;
+  const held = [{ start_us: 2_200_000, end_us: 2_400_000, output_start_us: 0 }];
+  validateVideoFrames(held, frames, videoEnd);
+  const heldOut = join(dir, 'held.mp4');
+  await exportVideo(file, { kept: held, output_duration_us: 200_000 }, heldOut, original);
+  const heldDur = JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', heldOut,
+  ]));
+  const heldVideo = Number(heldDur.streams.find(stream => stream.codec_type === 'video')?.duration);
+  const heldAudio = Number(heldDur.streams.find(stream => stream.codec_type === 'audio')?.duration);
+  assert(Math.abs(heldVideo - 0.2) <= 0.042, JSON.stringify(heldDur));
+  assert(Math.abs(heldAudio - 0.2) <= 0.024, JSON.stringify(heldDur));
   const kept = [
     { start_us: 0, end_us: 2_000_000, output_start_us: 0 },
     { start_us: 3_040_000, end_us: 6_000_000, output_start_us: 2_000_000 },
   ];
-  validateVideoFrames(kept, frames);
+  validateVideoFrames(kept, frames, videoEnd);
   await exportVideo(file, { kept, output_duration_us: 4_960_000 }, output, original);
   const edited = await probe(output);
   assert(Math.abs(edited.duration_us - 4_960_000) < 42_000, JSON.stringify(edited));
-  t.diagnostic(`源文件含 1 秒空帧区间，输出 ${edited.duration_us / 1e6}s`);
+  t.diagnostic(`源文件含 1 秒停帧区间，停帧内保留段视频 ${heldVideo}s 音频 ${heldAudio}s，输出 ${edited.duration_us / 1e6}s`);
+});
+
+test('保留段在变帧率停帧里结束时，视频轨仍铺满计划时长', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-vfr-hold-end-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
+  const file = join(dir, 'variable.mp4');
+  const output = join(dir, 'edited.mp4');
+  await run(ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=25:d=6',
+    '-f', 'lavfi', '-i', 'sine=frequency=550:sample_rate=48000:duration=6',
+    '-vf', "select='not(between(t,2,3))'", '-fps_mode', 'vfr',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file,
+  ]);
+  const original = await probe(file);
+  const frames = await probeFrameTimes(file, original.video_index);
+  const kept = [{ start_us: 0, end_us: 2_500_000, output_start_us: 0 }];
+  validateVideoFrames(kept, frames, original.video_duration_us ?? original.duration_us);
+  await exportVideo(file, { kept, output_duration_us: 2_500_000 }, output, original);
+  const { streams } = JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', output,
+  ]));
+  const video = Number(streams.find(stream => stream.codec_type === 'video')?.duration);
+  const audio = Number(streams.find(stream => stream.codec_type === 'audio')?.duration);
+  assert(Math.abs(video - 2.5) <= 0.042, JSON.stringify(streams));
+  assert(Math.abs(audio - 2.5) <= 0.024, JSON.stringify(streams));
+  t.diagnostic(`停帧内结束的保留段 视频 ${video}s 音频 ${audio}s`);
 });
 
 
@@ -325,7 +393,7 @@ test('音视频轨时长不一致时，导出两轨都对齐到计划时长', { 
   );
 
   const frames = await probeFrameTimes(audioLonger, audioLongerMeta.video_index);
-  assert.throws(() => validateVideoFrames([{ start_us: 4_200_000, end_us: 5_000_000 }], frames), /没有视频帧/);
+  assert.throws(() => validateVideoFrames([{ start_us: 4_200_000, end_us: 5_000_000 }], frames, audioLongerMeta.video_duration_us), /没有视频帧/);
 
   const audioLongerOut = join(dir, 'audio-longer-out.mp4');
   const planUs = audioLongerMeta.duration_us;
@@ -505,7 +573,7 @@ test('可变帧率多段粗剪后切点与声画仍对齐原时间轴', { timeou
     { start_us: 3_200_000, end_us: 4_800_000, output_start_us: 1_600_000 },
     { start_us: 5_200_000, end_us: 8_000_000, output_start_us: 3_200_000 },
   ];
-  validateVideoFrames(kept, frames);
+  validateVideoFrames(kept, frames, original.video_duration_us ?? original.duration_us);
   await exportVideo(source, { kept, output_duration_us: 6_000_000 }, output, original);
   const { format, streams } = JSON.parse(await run(ffprobe, [
     '-v', 'error', '-show_format', '-show_streams', '-of', 'json', output,
@@ -561,9 +629,62 @@ test('可变帧率且帧间隔不均匀时，剪切导出仍与计划对齐', { 
   const gaps = frames.slice(1).map((t, i) => t - frames[i]);
   assert(gaps.some(g => g > 50_000), 'expected at least one larger-than-40ms frame gap');
   const kept = [{ start_us: 1_000_000, end_us: 5_000_000, output_start_us: 0 }];
-  validateVideoFrames(kept, frames);
+  validateVideoFrames(kept, frames, original.video_duration_us ?? original.duration_us);
   await exportVideo(file, { kept, output_duration_us: 4_000_000 }, output, original);
   const edited = await probe(output);
   assert(Math.abs(edited.duration_us - 4_000_000) < 42_000, JSON.stringify(edited));
   t.diagnostic(`不均匀 VFR 源帧 ${frames.length}，成片 ${edited.duration_us / 1e6}s`);
+});
+
+test('探测拒绝的 WebM 可在本机转成编辑器能打开的 MP4', { timeout: 60_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'transcript-cut-convert-'));
+  const service = spawn(process.execPath, ['server/index.mjs'], {
+    env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
+  });
+  const exit = once(service, 'exit');
+  t.after(async () => {
+    service.kill();
+    await exit;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const [startup] = await Promise.race([
+    once(service.stdout, 'data'),
+    exit.then(([code]) => { throw new Error(`服务器启动失败 ${code}`); }),
+  ]);
+  const base = startup.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
+  const webm = join(dir, 'reject.webm');
+  await run(ffmpeg, [
+    '-v', 'error',
+    '-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=25:d=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v', 'libvpx', '-c:a', 'libvorbis', webm,
+  ]);
+  await assert.rejects(() => probe(webm), { message: /H\.264/ });
+  const convertedDirect = join(dir, 'direct.mp4');
+  await convertToEditorMp4(webm, convertedDirect);
+  const direct = await probe(convertedDirect);
+  assert.equal(direct.duration_us > 1_500_000 && direct.duration_us < 2_500_000, true, JSON.stringify(direct));
+  const rejected = await fetch(base + '/api/assets', { method: 'POST', body: await readFile(webm) });
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /H\.264/);
+  const started = await fetch(base + '/api/convert', { method: 'POST', body: await readFile(webm) });
+  const jobStart = await started.json();
+  assert.equal(started.status, 202, JSON.stringify(jobStart));
+  let job;
+  for (let attempts = 0; attempts < 200; attempts++) {
+    job = await (await fetch(`${base}/api/jobs/${jobStart.id}`)).json();
+    if (job.state !== 'running') break;
+    assert.match(job.stage, /^(convert|open)$/);
+    await delay(150);
+  }
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.equal(job.result.converted, true);
+  const media = await fetch(base + job.result.media_url);
+  assert.equal(media.status, 200);
+  const imported = join(dir, 'opened.mp4');
+  await writeFile(imported, Buffer.from(await media.arrayBuffer()));
+  const metadata = await probe(imported);
+  assert.equal(metadata.duration_us, job.result.duration_us);
+  t.diagnostic(`WebM 已转成 ${metadata.duration_us / 1e6}s 的 H.264/AAC MP4`);
 });

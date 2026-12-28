@@ -1,4 +1,4 @@
-name = "local/transcript_cut"
+name = "FidollarinLA/transcript_cut"
 
 version = "0.1.0"
 
