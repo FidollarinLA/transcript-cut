@@ -385,6 +385,13 @@
   - `npm test` 与无模型浏览器冒烟通过。MoonBit 核心、SRT 解析和导出代码不改。
 - 本轮不做：新界面框架、词级切点、拖拽时间轴、多机位、`moon publish`。
 
+## 导出规则进 MoonBit 核心
+
+- 基线：`cursor/import-defects-fcdd` `f53f000`。
+- 目标：导出校验和 FFmpeg 滤镜文本由 `core/export.mbt` 生成，JavaScript 只调用 FFmpeg。`validate_video_frames` 与停帧铺满使用同一条画面覆盖规则。
+- 验收：固定剪点下新旧滤镜文本逐字相同；`moon test` 与 `tests/service.test.mjs` 通过。
+- 本轮不做：改 `parseSrt`、改导出画面、`moon publish`。
+
 ## 导入报错、取消导出和边界字幕
 
 - 基线：`cursor/editor-redesign-fcdd` `6afd6f5`（PR #39）。
