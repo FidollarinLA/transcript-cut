@@ -35,6 +35,7 @@ const web = new Map([
   ['/core.js', ['../_build/js/release/build/core/core.js', 'text/javascript; charset=utf-8']],
   ['/edit-dirty.js', ['../web/edit-dirty.js', 'text/javascript; charset=utf-8']],
   ['/suggestion-kind.js', ['../web/suggestion-kind.js', 'text/javascript; charset=utf-8']],
+  ['/suggestion-rules.js', ['../web/suggestion-rules.js', 'text/javascript; charset=utf-8']],
   ['/job-status.js', ['../web/job-status.js', 'text/javascript; charset=utf-8']],
   ['/seek-bar.js', ['../web/seek-bar.js', 'text/javascript; charset=utf-8']],
   ['/mark-range.js', ['../web/mark-range.js', 'text/javascript; charset=utf-8']],

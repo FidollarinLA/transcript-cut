@@ -77,6 +77,13 @@
       </section>
       <section class="suggestion-panel" aria-labelledby="suggestion-heading">
         <div class="section-head"><h2 id="suggestion-heading">建议剪点</h2><span id="suggestion-count"></span></div>
+        <form id="suggestion-rules" class="suggestion-rules" hidden>
+          <label>停顿阈值（秒）<input id="pause-threshold" type="number" min="0" step="0.1" value="1.8"></label>
+          <label>留白（秒）<input id="pause-padding" type="number" min="0" step="0.05" value="0.25"></label>
+          <label class="filler-field">口头禅词表<textarea id="filler-words" rows="4" spellcheck="false"></textarea></label>
+          <p class="quiet">改这些只更新建议，不会自动剪。</p>
+          <button id="accept-suggestions" type="button" disabled>采纳当前列表</button>
+        </form>
         <div id="suggestion-filters" class="suggestion-filters" role="tablist" aria-label="按类型查看建议" hidden></div>
         <div id="suggestions" class="suggestions"><p class="empty-copy">载入转写稿后，在这里复听口头禅、重复句和长停顿。</p></div>
       </section>

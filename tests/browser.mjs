@@ -1052,6 +1052,23 @@ try {
   }
   await suggestionTheme('light');
 
+  const durationBeforeRules = await page.locator('#output-duration').textContent();
+  await page.locator('#pause-threshold').fill('3');
+  await page.locator('#pause-threshold').blur();
+  await page.waitForFunction(() => document.querySelectorAll('#suggestions button.pause').length === 0);
+  assert.equal(await page.locator('#suggestion-count').textContent(), '2 个待复听');
+  assert.equal(await page.locator('#output-duration').textContent(), durationBeforeRules);
+  await page.locator('#pause-threshold').fill('1.8');
+  await page.locator('#pause-threshold').blur();
+  await page.locator('#suggestions button.pause').waitFor();
+  assert.equal(await page.locator('#suggestion-count').textContent(), '3 个待复听');
+  await page.getByRole('button', { name: '采纳当前列表' }).click();
+  await page.waitForFunction(expected => document.querySelector('#output-duration').textContent !== expected, durationBeforeRules);
+  assert.notEqual(await page.locator('#output-duration').textContent(), durationBeforeRules);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.waitForFunction(expected => document.querySelector('#output-duration').textContent === expected, durationBeforeRules);
+  assert.equal(await page.locator('#suggestion-count').textContent(), '3 个待复听');
+
   await page.getByRole('button', { name: /口头禅/ }).click();
   await page.getByRole('button', { name: '剪掉区间' }).click();
   await page.locator('.row.removed').waitFor();
