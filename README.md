@@ -109,7 +109,7 @@ Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪
 
 ## 验证
 
-CI（[`.github/workflows/check.yml`](.github/workflows/check.yml)）会跑格式检查、`js` 与 `wasm-gc` 的 check 和 test、最小示例，以及媒体测试和无模型浏览器冒烟。
+CI（[`.github/workflows/check.yml`](.github/workflows/check.yml)）会跑格式检查、`js` 与 `wasm-gc` 的 check、test 和 build、最小示例，以及媒体测试和无模型浏览器冒烟。macOS 与 Windows 另跑核心检查。
 
 ```bash
 export PATH="$HOME/.moon/bin:$PATH"
