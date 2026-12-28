@@ -39,10 +39,10 @@
 
 ## 快速开始
 
-需要 Node.js 22+、MoonBit（已验证 `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126`）和带 `libx264` 的 FFmpeg / ffprobe。自动转写另需 `whisper` 滤镜；日常剪样例不需要它。
+需要 Node.js 22+、MoonBit（已验证 `moonc v1.0.0-rc3+59b6157b9` / `moon 0.1.20261218`）和带 `libx264` 的 FFmpeg / ffprobe。自动转写另需 `whisper` 滤镜；日常剪样例不需要它。
 
 ```bash
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc1+3c0520448'
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s '1.0.0-rc3+59b6157b9'
 export PATH="$HOME/.moon/bin:$PATH"
 
 node scripts/build.mjs
