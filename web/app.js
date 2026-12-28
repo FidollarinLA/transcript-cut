@@ -190,6 +190,15 @@ function controls() {
   el('export').disabled = !ready || state.exporting || !state.plan?.kept.length;
   el('remove').disabled = state.busy;
   el('correct').disabled = state.busy || !state.selection?.span;
+  const accept = el('accept-suggestions');
+  if (accept) {
+    const coveredNow = (start, end) => state.plan?.deleted.some(cut => cut.start_us <= start && end <= cut.end_us);
+    const listed = visibleSuggestions(
+      state.suggestions.filter(item => !coveredNow(item.start_us, item.end_us)),
+      suggestionFilter,
+    ).length;
+    accept.disabled = state.busy || !state.asset || listed === 0;
+  }
 }
 
 async function perform(message, operation) {
