@@ -811,6 +811,7 @@ pub fn plan(
 
 ///|
 /// JSON entry point for JS hosts. Int64 times use decimal strings on this boundary.
+#export_name("dispatch")
 pub fn dispatch(input : String) -> String {
   try {
     let request : Request = @json.from_json(@json.parse(input))
