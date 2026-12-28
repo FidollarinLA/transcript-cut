@@ -94,7 +94,7 @@ Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪
 
 `web/app.js` 收集选区、字幕和撤销历史，调用 `web/edit-core.js` 的 `calculateEdit(dispatch, …)`。那里把 Int64 微秒换成十进制字符串，再交给静态 `/core.js` 里的 MoonBit `dispatch` 做 JSON 往返。返回剪辑计划、重排字幕和三类建议。
 
-`server/index.mjs` 在导出前用同一条 `web/edit-core.js`，加上构建产物 `_build/js/.../core.js`，核对计划。`scripts/build.mjs` 把 `core/` 编成这份 JS。
+`server/index.mjs` 在导出前用同一条 `web/edit-core.js`，加上构建产物 `_build/js/.../core.js`，核对计划。`scripts/build.mjs` 把 `core/` 编成这份 JS。导出校验和 FFmpeg 滤镜文本也由这份核心生成。
 
 `js` 和 `wasm-gc` 是核心库和 CI 的检查、测试目标。正在使用的编辑器加载的是 JS `dispatch`，不是浏览器里的另一套 WASM 运行时。
 
