@@ -253,7 +253,7 @@ fn parse_srt_lines(
   let spans : Array[Span] = []
   let mut index = skip_blank_lines(lines, 0)
   if index >= lines.length() {
-    raise Invalid("没有可导入的字幕，请检查是否识别到人声")
+    raise Invalid("这份字幕是空的。请换一份带时间的 SRT。")
   }
   while index < lines.length() {
     index = skip_blank_lines(lines, index)
@@ -286,7 +286,7 @@ fn parse_srt_lines(
     index = next
   }
   if spans.length() == 0 {
-    raise Invalid("没有可导入的字幕，请检查是否识别到人声")
+    raise Invalid("这份字幕是空的。请换一份带时间的 SRT。")
   }
   spans
 }
@@ -351,7 +351,7 @@ fn parse_vtt_lines(
     index = next
   }
   if spans.length() == 0 {
-    raise Invalid("没有可导入的字幕，请检查是否识别到人声")
+    raise Invalid("这份字幕是空的。请换一份带时间的 SRT。")
   }
   spans
 }
@@ -377,6 +377,35 @@ pub fn parse_subtitles(
     parse_srt_lines(lines, duration_us)
   }
   sort_spans(spans)
+}
+
+///|
+/// Counts cues that share any time with another cue. Touching endpoints do not overlap.
+pub fn overlapping_cue_count(spans : Array[Span]) -> Int32 {
+  let ordered = spans.copy()
+  ordered.sort_by((a, b) => {
+    let by_start = a.start_us.compare(b.start_us)
+    if by_start != 0 {
+      by_start
+    } else {
+      a.end_us.compare(b.end_us)
+    }
+  })
+  let hit : Map[Int32, Bool] = Map([])
+  let mut i = 0
+  while i < ordered.length() {
+    let mut j = i + 1
+    while j < ordered.length() {
+      if ordered[j].start_us >= ordered[i].end_us {
+        break
+      }
+      hit[i] = true
+      hit[j] = true
+      j += 1
+    }
+    i += 1
+  }
+  hit.length()
 }
 
 ///|

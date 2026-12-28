@@ -60,7 +60,22 @@ test "parse SRT still rejects a blank cue and an empty file" {
     "1\n00:00:00,000 --> 00:00:01,000\n\n\n2\n00:00:01,000 --> 00:00:02,000\n乙",
     2_000_000L, "空白字幕",
   )
-  expect_error("\n\n", 2_000_000L, "没有可导入的字幕")
+  expect_error("\n\n", 2_000_000L, "这份字幕是空的")
+}
+
+///|
+test "overlapping cues still parse and are counted" {
+  let spans = parse_ok(
+    "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:01,500 --> 00:00:03,000\n乙\n\n3\n00:00:03,000 --> 00:00:04,000\n丙\n",
+    4_000_000L,
+  )
+  assert_eq(spans.length(), 3)
+  assert_eq(@core.overlapping_cue_count(spans), 2)
+  let touching = parse_ok(
+    "1\n00:00:00,000 --> 00:00:01,000\n甲\n\n2\n00:00:01,000 --> 00:00:02,000\n乙\n",
+    2_000_000L,
+  )
+  assert_eq(@core.overlapping_cue_count(touching), 0)
 }
 
 ///|
