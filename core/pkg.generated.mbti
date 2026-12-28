@@ -16,11 +16,17 @@ pub fn find_span_by_id(Array[Span], String) -> Span?
 
 pub fn merge_intervals(Array[Interval]) -> Array[Interval]
 
+pub fn parse_subtitles(String, Int64) -> Array[Span] raise Invalid
+
+pub fn parse_subtitles_json(String, String) -> String
+
 pub fn plan(Int64, Array[Span], History) -> EditResult raise Invalid
 
 pub fn remap_captions(Array[Span], Array[Segment], Map[String, String]) -> (Array[Span], Array[String])
 
 pub fn serialize_srt(Array[Span]) -> String
+
+pub fn serialize_vtt(Array[Span]) -> String
 
 pub fn suggest(Array[Span]) -> Array[Suggestion]
 
