@@ -2,7 +2,7 @@
 
 `core/` 是可被其他 MoonBit 项目复用的剪辑核心，已用 `--target js` 和 `--target wasm-gc` 检查并测试。编辑器加载的是构建出的 JS `dispatch`，不是浏览器里的另一套 WASM 运行时。
 
-仓库包名仍是 `local/transcript_cut`。官方 Mooncakes 名称还没有确认，因此不要执行 `moon publish`，也不要把任何名称写成已经发布。
+仓库包名是 `FidollarinLA/transcript_cut`。这个仓库还没有执行 `moon publish`，不要把该名称写成已经发布。
 
 ## 计划构建与执行
 
