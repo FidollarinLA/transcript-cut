@@ -141,7 +141,7 @@ npm test
 模块发布到 mooncakes.io 之后，可以在另一个 MoonBit 项目里加入依赖并调用剪辑核心：
 
 ```bash
-moon add FidollarinLA/transcript_cut@0.1.0
+moon add FidollarinLA/transcript_cut@0.2.0
 ```
 
 在使用它的包的 `moon.pkg` 中导入：
