@@ -58,7 +58,7 @@ node server/index.mjs
 
 Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪后会打开浏览器；请保持启动窗口开着。
 
-导入自己的文件时，使用一条 H.264 视频轨、一条 AAC 音频轨、起点为 0 秒的 MP4，再配一份时间对齐的 UTF-8 SRT。时间码毫秒可以是 1 到 3 位，按整数毫秒读取，例如 `,40` 是 40 毫秒。条目之间多出来的空行可以导入。也可以把 MP4、SRT 或项目 JSON 拖进窗口。若手头是 WebM、OGV 或其他当前探测会拒绝的视频，点 **转换并导入**，由本机 FFmpeg 转成上述 MP4 后再打开剪辑。一次只处理一条素材。
+导入自己的文件时，使用一条 H.264 视频轨、一条 AAC 音频轨、起点为 0 秒的 MP4，再配一份时间对齐的 UTF-8 SRT 或 WebVTT。时间码毫秒可以是 1 到 3 位，按整数毫秒读取，例如 `,40` 是 40 毫秒。条目之间多出来的空行可以导入。坏字幕会写明第几行。也可以把 MP4、SRT、WebVTT 或项目 JSON 拖进窗口。若手头是 WebM、OGV 或其他当前探测会拒绝的视频，点 **转换并导入**，由本机 FFmpeg 转成上述 MP4 后再打开剪辑。一次只处理一条素材。
 
 ## 剪的时候
 
@@ -94,7 +94,7 @@ Windows 资源管理器可以双击 **启动文字剪视频.cmd**。服务就绪
 
 `web/app.js` 收集选区、字幕和撤销历史，调用 `web/edit-core.js` 的 `calculateEdit(dispatch, …)`。那里把 Int64 微秒换成十进制字符串，再交给静态 `/core.js` 里的 MoonBit `dispatch` 做 JSON 往返。返回剪辑计划、重排字幕和三类建议。
 
-`server/index.mjs` 在导出前用同一条 `web/edit-core.js`，加上构建产物 `_build/js/.../core.js`，核对计划。`scripts/build.mjs` 把 `core/` 编成这份 JS。
+`server/index.mjs` 在导出前用同一条 `web/edit-core.js`，加上构建产物 `_build/js/.../core.js`，核对计划。导入 SRT 或 WebVTT 时，同一份 JS 里的 `parse_subtitles` 读出句段。导出校验和 FFmpeg 滤镜文本也由这份核心生成。`scripts/build.mjs` 把 `core/` 编成这份 JS。
 
 `js` 和 `wasm-gc` 是核心库和 CI 的检查、测试目标。正在使用的编辑器加载的是 JS `dispatch`，不是浏览器里的另一套 WASM 运行时。
 

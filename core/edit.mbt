@@ -260,7 +260,7 @@ pub(all) struct Request {
 pub extend Request with @json.FromJson::{from_json}
 
 ///|
-#derive(ToJson)
+#derive(ToJson, @json.FromJson)
 pub(all) struct Segment {
   start_us : Int64
   end_us : Int64
@@ -269,6 +269,9 @@ pub(all) struct Segment {
 
 ///|
 pub extend Segment with ToJson::{to_json}
+
+///|
+pub extend Segment with @json.FromJson::{from_json}
 
 ///|
 /// Returns the source duration of the segment in microseconds.
@@ -457,32 +460,13 @@ pub fn Plan::validate_output(
 }
 
 ///|
-/// Validates that every retained segment contains at least one video frame from the sorted frame timestamps.
-/// Raises Invalid if any segment has no frame.
-pub fn validate_video_frames(
-  segments : Array[Segment],
-  frame_times : Array[Int64],
-) -> Unit raise Invalid {
-  let mut frame = 0
-  for i, segment in segments {
-    while frame < frame_times.length() && frame_times[frame] < segment.start_us {
-      frame += 1
-    }
-    if frame >= frame_times.length() || frame_times[frame] >= segment.end_us {
-      raise Invalid(
-        "第 \{i + 1} 个保留片段没有视频帧，请扩大区间或调整切点",
-      )
-    }
-  }
-}
-
-///|
-/// Validates that every retained segment in the plan contains at least one video frame.
+/// Validates that every retained segment in the plan still has a picture on screen.
 pub fn Plan::validate_video_frames(
   self : Plan,
   frame_times : Array[Int64],
+  video_end_us : Int64,
 ) -> Unit raise Invalid {
-  validate_video_frames(self.kept, frame_times)
+  validate_video_frames(self.kept, frame_times, video_end_us)
 }
 
 ///|
@@ -814,8 +798,14 @@ pub fn plan(
 #export_name("dispatch")
 pub fn dispatch(input : String) -> String {
   try {
-    let request : Request = @json.from_json(@json.parse(input))
-    @json.to_json(execute(request)).stringify()
+    let json = @json.parse(input)
+    match try_export_dispatch(json) {
+      Some(output) => output
+      None => {
+        let request : Request = @json.from_json(json)
+        @json.to_json(execute(request)).stringify()
+      }
+    }
   } catch {
     Invalid(message) =>
       Json::object({ "error": Json::string(message) }).stringify()
