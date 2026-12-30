@@ -867,6 +867,8 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
 }
 .job-banner p { margin: 0; overflow-wrap: anywhere; }
 #job-note { margin-top: 2px; color: var(--muted); }
+.job-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+.job-actions:has(#job-cancel[hidden]) { display: none; }
 .job-wait {
   position: relative;
   height: 8px;

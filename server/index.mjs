@@ -14,6 +14,8 @@ import {
   convertToEditorMp4, exportVideo, hasModel, makeDemo, parseSrt, probe, probeFrameTimes, transcribe,
   validateOutput, validateVideoFrames,
 } from './media.mjs';
+import { plainMediaError } from '../web/media-error.js';
+import { overlappingCueCount } from '../web/srt-import.js';
 
 const port = Number(process.env.PORT || 4317);
 const host = '127.0.0.1';
@@ -41,6 +43,9 @@ const web = new Map([
   ['/cut-visible.js', ['../web/cut-visible.js', 'text/javascript; charset=utf-8']],
   ['/edit-preview.js', ['../web/edit-preview.js', 'text/javascript; charset=utf-8']],
   ['/transcript-search.js', ['../web/transcript-search.js', 'text/javascript; charset=utf-8']],
+  ['/media-error.js', ['../web/media-error.js', 'text/javascript; charset=utf-8']],
+  ['/redundant-cut.js', ['../web/redundant-cut.js', 'text/javascript; charset=utf-8']],
+  ['/srt-import.js', ['../web/srt-import.js', 'text/javascript; charset=utf-8']],
 ]);
 const at = path => fileURLToPath(new URL(path, import.meta.url));
 
@@ -129,7 +134,7 @@ async function addAsset(req, demo) {
     return assetPayload(id, metadata, await hashFile(file), demo, spans);
   } catch (error) {
     await rm(dir, { recursive: true, force: true });
-    throw error;
+    throw new Error(plainMediaError(error.message));
   }
 }
 
@@ -175,7 +180,7 @@ async function startConvert(req) {
         result: { ...assetPayload(assetId, metadata, await hashFile(file), false, []), converted },
       });
     } catch (error) {
-      Object.assign(job, { state: 'failed', error: error.message });
+      Object.assign(job, { state: 'failed', error: plainMediaError(error.message) });
       assets.delete(assetId);
       await rm(dir, { recursive: true, force: true }).catch(console.error);
     }
@@ -189,7 +194,11 @@ async function startJob(asset, kind, work) {
   }
   const id = randomUUID();
   const dir = join(root, asset.id, id);
-  const job = { id, kind, state: 'running', progress: 0, stage: kind === 'export' ? 'check' : 'transcribe', dir };
+  const controller = new AbortController();
+  const job = {
+    id, kind, state: 'running', progress: 0,
+    stage: kind === 'export' ? 'check' : 'transcribe', dir, controller,
+  };
   jobs.set(id, job);
   const setStage = (stage, progress) => {
     job.stage = stage;
@@ -201,13 +210,36 @@ async function startJob(asset, kind, work) {
     jobs.delete(id);
     throw error;
   }
-  void work(dir, setStage).then(result => {
+  void work(dir, setStage, controller.signal).then(async result => {
+    if (job.state === 'cancelled') {
+      await rm(dir, { recursive: true, force: true }).catch(console.error);
+      return;
+    }
     Object.assign(job, { state: 'done', progress: 1, result });
   }).catch(async error => {
-    Object.assign(job, { state: 'failed', error: error.message });
+    if (job.state === 'cancelled' || error?.code === 'CANCELLED') {
+      job.state = 'cancelled';
+      job.error = '已取消导出。当前剪辑没有改动。';
+    } else {
+      Object.assign(job, { state: 'failed', error: plainMediaError(error.message) });
+    }
     await rm(dir, { recursive: true, force: true }).catch(console.error);
   });
   return id;
+}
+
+function jobStatus(job) {
+  const { dir, controller, ...status } = job;
+  return status;
+}
+
+function cancelExport(id) {
+  const job = jobs.get(id);
+  if (!job || job.kind !== 'export' || job.state !== 'running') throw new Error('没有正在进行的导出');
+  job.state = 'cancelled';
+  job.error = '已取消导出。当前剪辑没有改动。';
+  job.controller?.abort();
+  return jobStatus(job);
 }
 
 async function route(req, res) {
@@ -235,7 +267,8 @@ async function route(req, res) {
     const duration = asset.metadata.duration_us;
     if (get && action === 'media') return streamFile(req, res, asset.file, 'video/mp4');
     if (method === 'POST' && action === 'srt') {
-      return json(res, 200, { spans: parseSrt(await body(req, 2_000_000), duration) });
+      const spans = parseSrt(await body(req, 2_000_000), duration);
+      return json(res, 200, { spans, overlaps: overlappingCueCount(spans) });
     }
     if (method === 'POST' && action === 'transcribe') {
       if (!hasModel) throw new Error('请设置 WHISPER_MODEL 后重启，或直接导入 SRT');
@@ -259,12 +292,12 @@ async function route(req, res) {
       });
       if (error) throw new Error(error);
       validateOutput(plan, asset.metadata);
-      const id = await startJob(asset, 'export', async (dir, setStage) => {
+      const id = await startJob(asset, 'export', async (dir, setStage, signal) => {
         setStage('check', 0.1);
-        asset.frameTimes ??= await probeFrameTimes(asset.file, asset.metadata.video_index);
+        asset.frameTimes ??= await probeFrameTimes(asset.file, asset.metadata.video_index, { signal });
         validateVideoFrames(plan.kept, asset.frameTimes, asset.metadata.video_duration_us ?? asset.metadata.duration_us);
         setStage('encode', 0.2);
-        await exportVideo(asset.file, plan, join(dir, 'encoding.mp4'), asset.metadata);
+        await exportVideo(asset.file, plan, join(dir, 'encoding.mp4'), asset.metadata, { signal });
         setStage('write', 0.9);
         await rename(join(dir, 'encoding.mp4'), join(dir, 'cut.mp4'));
         await writeFile(join(dir, 'captions.srt'), plan.srt);
@@ -277,21 +310,22 @@ async function route(req, res) {
   if (get && jobRoute) {
     const [, id, file] = jobRoute;
     const job = jobs.get(id);
-    if (job && !file) {
-      const { dir, ...status } = job;
-      return json(res, 200, status);
-    }
-    if (job?.state === 'done' && job.kind === 'export') {
+    if (job && !file) return json(res, 200, jobStatus(job));
+    if (job?.state === 'done' && job.kind === 'export' && file) {
       return streamFile(req, res, join(job.dir, file),
         file.endsWith('.mp4') ? 'video/mp4' : 'application/x-subrip; charset=utf-8', file);
     }
+  }
+  const cancelRoute = pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/cancel$/);
+  if (method === 'POST' && cancelRoute) {
+    return json(res, 200, cancelExport(cancelRoute[1]));
   }
   json(res, 404, { error: '请求的内容不存在' });
 }
 
 const server = createServer((req, res) => {
   route(req, res).catch(error => {
-    if (!res.headersSent && !res.destroyed) json(res, 400, { error: error.message });
+    if (!res.headersSent && !res.destroyed) json(res, 400, { error: plainMediaError(error.message) });
     else if (!res.destroyed) res.destroy();
   });
 });
