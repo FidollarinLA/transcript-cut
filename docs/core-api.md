@@ -27,7 +27,10 @@
 - `Plan::find_caption(self : Plan, span_id : String) -> Span?` / `Plan::find_caption_at(self : Plan, output_us : Int64) -> Span?`：在重排后的字幕里按 ID 或成片时标查找。
 - `Plan::total_deleted_us(self : Plan) -> Int64`：所有删除区间的累计微秒时长。
 - `Plan::validate_output(self : Plan, min_segment_duration_us : Int64, max_segments : Int32) -> Unit raise Invalid`：校验导出计划非空、不超过最大段数，且段长不低于帧间隔。
-- `Plan::validate_video_frames(self : Plan, frame_times : Array[Int64]) -> Unit raise Invalid` 与顶层 `validate_video_frames(segments, frame_times)`：校验每个保留段至少包含一帧。
+- `Plan::validate_video_frames(self : Plan, frame_times : Array[Int64], video_end_us : Int64) -> Unit raise Invalid` 与顶层 `validate_video_frames(segments, frame_times, video_end_us)`：校验每个保留段在画面仍显示期间有帧，含变帧率停帧。
+- `validate_export_output(kept, fps)`：校验保留段非空、不超过 100 段，且每段不短于平均一帧。
+- `is_variable_frame_rate(frame_times)`：帧间隔相对中位数偏差超过 2 ms 时视为变帧率。
+- `export_filter_complex(kept, video_index, audio_index, output_duration_us, frame_times)`：生成导出用的 FFmpeg `-filter_complex` 文本。`dispatch` 的 `export_plan` 同时返回滤镜文本和对应的 `-fps_mode` 参数。
 - `find_span_at(spans, source_us)` / `find_span_by_id(spans, id)`：在源字幕里按时标或 ID 查找句段。
 
 ## 区间、操作、分段与历史
