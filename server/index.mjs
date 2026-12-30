@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dispatch } from '../_build/js/release/build/core/core.js';
 import { calculateEdit } from '../web/edit-core.js';
 import {
-  exportVideo, hasModel, makeDemo, parseSrt, probe, probeFrameTimes, transcribe,
+  convertToEditorMp4, exportVideo, hasModel, makeDemo, parseSrt, probe, probeFrameTimes, transcribe,
   validateOutput, validateVideoFrames,
 } from './media.mjs';
 
@@ -89,47 +89,103 @@ async function streamFile(req, res, file, mime, filename) {
   else await pipeline(createReadStream(file, { start, end }), res);
 }
 
+async function receiveUpload(req, file) {
+  const limit = 1024 ** 3;
+  const size = Number(req.headers['content-length']);
+  if (Number.isFinite(size) && size > limit) throw new Error('视频文件上限为 1 GB');
+  let bytes = 0;
+  const cap = new Transform({
+    transform(chunk, _, callback) {
+      bytes += chunk.length;
+      if (bytes > limit) callback(new Error('视频文件上限为 1 GB'));
+      else callback(null, chunk);
+    },
+  });
+  await pipeline(req, cap, createWriteStream(file, { flags: 'wx' }));
+}
+
+async function hashFile(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+function assetPayload(id, metadata, sha256, demo, spans) {
+  return { id, ...metadata, sha256, demo, spans, media_url: `/api/assets/${id}/media` };
+}
+
 async function addAsset(req, demo) {
   const id = randomUUID();
   const dir = join(root, id);
   await mkdir(dir);
   const file = join(dir, 'source.mp4');
-  const hash = createHash('sha256');
   try {
-    if (demo) {
-      await makeDemo(file);
-      for await (const chunk of createReadStream(file)) hash.update(chunk);
-    } else {
-      const limit = 1024 ** 3;
-      const size = Number(req.headers['content-length']);
-      if (Number.isFinite(size) && size > limit) throw new Error('视频文件上限为 1 GB');
-      let bytes = 0;
-      const cap = new Transform({
-        transform(chunk, _, callback) {
-          bytes += chunk.length;
-          if (bytes > limit) callback(new Error('视频文件上限为 1 GB'));
-          else {
-            hash.update(chunk);
-            callback(null, chunk);
-          }
-        },
-      });
-      await pipeline(req, cap, createWriteStream(file, { flags: 'wx' }));
-    }
+    if (demo) await makeDemo(file);
+    else await receiveUpload(req, file);
     const metadata = await probe(file);
     const spans = demo ? parseSrt(await readFile(at('../tests/demo.srt'), 'utf8'), metadata.duration_us) : [];
     const asset = { id, file, metadata, demo };
     assets.set(id, asset);
-    return { id, ...metadata, sha256: hash.digest('hex'), demo, spans, media_url: `/api/assets/${id}/media` };
+    return assetPayload(id, metadata, await hashFile(file), demo, spans);
   } catch (error) {
     await rm(dir, { recursive: true, force: true });
     throw error;
   }
 }
 
+async function startConvert(req) {
+  if ([...jobs.values()].some(job => job.state === 'running' && job.kind === 'convert')) {
+    throw new Error('请等待当前转换完成');
+  }
+  const assetId = randomUUID();
+  const dir = join(root, assetId);
+  await mkdir(dir);
+  const incoming = join(dir, 'incoming.bin');
+  try {
+    await receiveUpload(req, incoming);
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+  const id = randomUUID();
+  const job = { id, kind: 'convert', state: 'running', progress: 0, stage: 'convert', dir };
+  jobs.set(id, job);
+  const file = join(dir, 'source.mp4');
+  void (async () => {
+    try {
+      let converted = true;
+      try {
+        await probe(incoming);
+        await rename(incoming, file);
+        converted = false;
+      } catch {
+        job.stage = 'convert';
+        job.progress = 0.2;
+        await convertToEditorMp4(incoming, file);
+        await rm(incoming, { force: true });
+      }
+      job.stage = 'open';
+      job.progress = 0.9;
+      const metadata = await probe(file);
+      const asset = { id: assetId, file, metadata, demo: false };
+      assets.set(assetId, asset);
+      Object.assign(job, {
+        state: 'done',
+        progress: 1,
+        result: { ...assetPayload(assetId, metadata, await hashFile(file), false, []), converted },
+      });
+    } catch (error) {
+      Object.assign(job, { state: 'failed', error: error.message });
+      assets.delete(assetId);
+      await rm(dir, { recursive: true, force: true }).catch(console.error);
+    }
+  })();
+  return id;
+}
+
 async function startJob(asset, kind, work) {
   if ([...jobs.values()].some(job => job.state === 'running' && job.kind === kind)) {
-    throw new Error(kind === 'export' ? '请等待当前导出完成' : '请等待当前转写完成');
+    throw new Error(kind === 'export' ? '请等待当前导出完成' : kind === 'convert' ? '请等待当前转换完成' : '请等待当前转写完成');
   }
   const id = randomUUID();
   const dir = join(root, asset.id, id);
@@ -169,6 +225,7 @@ async function route(req, res) {
   }
   if (get && pathname === '/api/config') return json(res, 200, { whisper: hasModel });
   if (method === 'POST' && pathname === '/api/assets') return json(res, 201, await addAsset(req, false));
+  if (method === 'POST' && pathname === '/api/convert') return json(res, 202, { id: await startConvert(req) });
   if (method === 'POST' && pathname === '/api/demo') return json(res, 201, await addAsset(req, true));
   const assetRoute = pathname.match(/^\/api\/assets\/([a-f0-9-]+)\/(media|srt|transcribe|export)$/);
   if (assetRoute) {

@@ -168,6 +168,7 @@ function controls() {
   el('demo').disabled = state.busy;
   el('empty-video').disabled = state.busy;
   el('video-file').disabled = state.busy;
+  el('convert-file').disabled = state.busy;
   el('srt-file').disabled = !ready;
   el('project-file').disabled = !ready;
   el('save-project').disabled = !ready;
@@ -244,11 +245,15 @@ function allowReplacingTranscript() {
   return false;
 }
 
-function setAsset(asset, name, message) {
-  if (editIsDirty() && !window.confirm(assetReplacePrompt)) {
-    notice(replaceCancelledNotice);
-    return;
-  }
+function confirmReplaceAsset() {
+  if (!editIsDirty()) return true;
+  if (window.confirm(assetReplacePrompt)) return true;
+  notice(replaceCancelledNotice);
+  return false;
+}
+
+function setAsset(asset, name, message, { confirmed = false } = {}) {
+  if (!confirmed && !confirmReplaceAsset()) return;
   abandonJobView();
   state.asset = asset;
   el('filename').textContent = name;
@@ -665,12 +670,16 @@ function updatePlayback() {
 }
 
 function showJob(assetId, kind, stage) {
-  if (state.asset?.id !== assetId) return;
+  if (kind !== 'convert' && state.asset?.id !== assetId) return;
   const banner = el('job-banner');
   banner.hidden = false;
   banner.setAttribute('aria-busy', 'true');
   el('job-text').textContent = jobStageText(kind, stage);
-  el('job-note').textContent = kind === 'export' ? '仍可继续编辑。' : '可以先看原视频。';
+  el('job-note').textContent = kind === 'export'
+    ? '仍可继续编辑。'
+    : kind === 'convert'
+      ? '转换在本机完成，完成后会打开 MP4。'
+      : '可以先看原视频。';
 }
 
 function hideJob() {
@@ -736,6 +745,45 @@ function importVideo(file) {
   });
 }
 
+function convertedName(name) {
+  const base = String(name || 'converted').replace(/\.[^.]+$/, '');
+  return `${base || 'converted'}.mp4`;
+}
+
+async function waitForConvertJob(id) {
+  try {
+    for (;;) {
+      let job;
+      try {
+        job = await request(`/api/jobs/${id}`);
+      } catch (error) {
+        throw new Error(jobPollError(error));
+      }
+      if (!job || typeof job.state !== 'string') throw new Error(jobPollError(new Error('无法读取')));
+      showJob(null, 'convert', job.stage);
+      if (job.state === 'done') return job.result;
+      if (job.state === 'failed') throw new Error(job.error || '转换未能完成');
+      await new Promise(resolve => setTimeout(resolve, 450));
+    }
+  } finally {
+    hideJob();
+  }
+}
+
+function convertVideo(file) {
+  if (!file) return;
+  void perform('正在读取待转换视频…', async () => {
+    if (!confirmReplaceAsset()) return;
+    showJob(null, 'convert', 'convert');
+    const { id } = await request('/api/convert', { method: 'POST', body: file });
+    const asset = await waitForConvertJob(id);
+    const message = asset.converted
+      ? '已转换并导入。可以导入同源 SRT 或自动转写。'
+      : '视频已导入。可以导入同源 SRT 或自动转写。';
+    setAsset(asset, asset.converted ? convertedName(file.name) : file.name, message, { confirmed: true });
+  });
+}
+
 function importSrt(file) {
   if (!file || !allowReplacingTranscript()) return;
   void perform('正在读取字幕…', async () => {
@@ -780,6 +828,11 @@ el('video-file').onchange = event => {
   const file = event.target.files[0];
   event.target.value = '';
   importVideo(file);
+};
+el('convert-file').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  convertVideo(file);
 };
 el('srt-file').onchange = event => {
   const file = event.target.files[0];

@@ -43,6 +43,43 @@ function parseRotation(stream) {
   return ((Math.round(num) % 360) + 360) % 360;
 }
 
+function parseRate(str) {
+  if (!str || typeof str !== 'string') return null;
+  const [n, d] = str.split('/').map(Number);
+  const rate = n / d;
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+export async function inspectMedia(file) {
+  return JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-show_format', '-show_streams', '-of', 'json', file,
+  ]));
+}
+
+export async function convertToEditorMp4(input, output) {
+  const { format, streams } = await inspectMedia(input);
+  const video = streams.filter(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const audio = streams.filter(s => s.codec_type === 'audio');
+  if (!video.length) throw new Error('转换需要一条视频轨');
+  if (!audio.length) throw new Error('转换需要一条音轨');
+  const duration = Number(format?.duration);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('无法读取视频时长');
+  if (duration > 3600) throw new Error('支持范围为一小时以内的视频');
+  const fps = parseRate(video[0].avg_frame_rate) ?? parseRate(video[0].r_frame_rate);
+  const filters = ['scale=trunc(iw*sar/2)*2:trunc(ih/2)*2', 'setsar=1'];
+  if (fps && fps > 60) filters.push('fps=30');
+  await run(ffmpeg, [
+    '-hide_banner', '-loglevel', 'error', '-n',
+    '-i', input,
+    '-map', '0:v:0', '-map', '0:a:0',
+    '-vf', filters.join(','),
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-ac', '2', '-ar', '48000',
+    '-movflags', '+faststart',
+    output,
+  ], { timeout: 45 * 60_000 });
+}
+
 export async function probe(file) {
   const { format, streams } = JSON.parse(await run(ffprobe, [
     '-v', 'error', '-show_format', '-show_streams', '-of', 'json', file,
@@ -59,12 +96,6 @@ export async function probe(file) {
   const isQuarterTurn = rotation === 90 || rotation === 270;
   const width = isQuarterTurn ? coded_height : coded_width;
   const height = isQuarterTurn ? coded_width : coded_height;
-  const parseRate = str => {
-    if (!str || typeof str !== 'string') return null;
-    const [n, d] = str.split('/').map(Number);
-    const rate = n / d;
-    return Number.isFinite(rate) && rate > 0 ? rate : null;
-  };
   const fps = parseRate(video[0].avg_frame_rate) ?? parseRate(video[0].r_frame_rate) ?? 0;
   const duration_us = Math.round(Number(format.duration) * second);
   if (!Number.isSafeInteger(duration_us) || duration_us <= 0 || duration_us > 3_600 * second
