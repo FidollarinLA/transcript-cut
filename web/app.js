@@ -15,6 +15,7 @@ import { partialReview } from '/review-hint.js';
 import { restoreStatus } from '/restore-status.js';
 import { appendTrackDurationTip, time } from '/status-tip.js';
 import { suggestionFilters, suggestionMeta, summarizeSuggestions, visibleSuggestions } from '/suggestion-kind.js';
+import { acceptListedCuts, defaultSuggestionRules, fieldsFromRules, rulesFromFields } from '/suggestion-rules.js';
 import { jobPollError, jobStageText } from '/job-status.js';
 import { classifyDrop } from '/drop-file.js';
 import { seekUsInBar } from '/seek-bar.js';
@@ -104,6 +105,7 @@ const state = {
   asset: null, spans: [], history: freshHistory(), plan: null,
   suggestions: [], selection: null, revision: 0, whisper: false,
   busy: false, exporting: false, exportJobId: '', listenUntil: null,
+  rules: defaultSuggestionRules(),
 };
 let rows = new Map();
 let activeRow;
@@ -188,6 +190,15 @@ function controls() {
   el('export').disabled = !ready || state.exporting || !state.plan?.kept.length;
   el('remove').disabled = state.busy;
   el('correct').disabled = state.busy || !state.selection?.span;
+  const accept = el('accept-suggestions');
+  if (accept) {
+    const coveredNow = (start, end) => state.plan?.deleted.some(cut => cut.start_us <= start && end <= cut.end_us);
+    const listed = visibleSuggestions(
+      state.suggestions.filter(item => !coveredNow(item.start_us, item.end_us)),
+      suggestionFilter,
+    ).length;
+    accept.disabled = state.busy || !state.asset || listed === 0;
+  }
 }
 
 async function perform(message, operation) {
@@ -206,7 +217,7 @@ async function perform(message, operation) {
 
 function requestEdit(action, operation, spans, history) {
   const result = calculateEdit(dispatch, {
-    duration_us: state.asset.duration_us, spans, history, action, operation,
+    duration_us: state.asset.duration_us, spans, history, action, operation, rules: state.rules,
   });
   if (result.error) throw new Error(result.error);
   return result;
@@ -385,6 +396,7 @@ function render() {
   const available = state.suggestions.filter(s => !covered(s.start_us, s.end_us));
   const counts = summarizeSuggestions(available);
   const visible = visibleSuggestions(available, suggestionFilter);
+  renderSuggestionRules(visible.length);
   renderSuggestionFilters(counts);
   const suggestions = el('suggestions');
   suggestions.replaceChildren();
@@ -419,6 +431,44 @@ function render() {
   updatePlayback();
   controls();
   applyTranscriptSearch();
+}
+
+function renderSuggestionRules(listed) {
+  const form = el('suggestion-rules');
+  const accept = el('accept-suggestions');
+  if (!form || !accept) return;
+  form.hidden = state.spans.length === 0;
+  accept.disabled = state.busy || !state.asset || listed === 0;
+}
+
+function applySuggestionRulesFromForm() {
+  state.rules = rulesFromFields({
+    pauseSeconds: Number(el('pause-threshold').value),
+    paddingSeconds: Number(el('pause-padding').value),
+    fillerText: el('filler-words').value,
+  });
+  if (state.asset) recalculate();
+}
+
+function writeSuggestionRules(rules) {
+  state.rules = rules?.pause_threshold_us == null ? defaultSuggestionRules() : {
+    pause_threshold_us: rules.pause_threshold_us,
+    padding_us: rules.padding_us,
+    fillers: [...(rules.fillers || [])],
+  };
+  const fields = fieldsFromRules(state.rules);
+  el('pause-threshold').value = fields.pauseSeconds;
+  el('pause-padding').value = fields.paddingSeconds;
+  el('filler-words').value = fields.fillerText;
+}
+
+function acceptListedSuggestions() {
+  const covered = (start, end) => state.plan?.deleted.some(cut => cut.start_us <= start && end <= cut.end_us);
+  const available = state.suggestions.filter(item => !covered(item.start_us, item.end_us));
+  const listed = visibleSuggestions(available, suggestionFilter);
+  if (!listed.length) return;
+  recalculate('apply', acceptListedCuts(listed));
+  notice(`已采纳 ${listed.length} 条建议。撤销一次即可全部恢复。`);
 }
 
 function renderSuggestionFilters(counts) {
@@ -830,6 +880,7 @@ function importProject(file) {
     if (project.source?.sha256 !== state.asset.sha256 || project.source?.duration_us !== state.asset.duration_us) {
       throw new Error(restoreStatus({ matched: false }));
     }
+    writeSuggestionRules(project.rules);
     const edit = requestEdit('plan', null, project.spans, project.history);
     state.spans = project.spans;
     state.selection = null;
@@ -867,6 +918,7 @@ el('save-project').onclick = () => {
     source: { sha256: state.asset.sha256, duration_us: state.asset.duration_us },
     spans: state.spans,
     history: state.history,
+    rules: state.rules,
   };
   const address = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -876,6 +928,24 @@ el('save-project').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(address), 30_000);
   notice('项目文件已生成。恢复时请先导入同一个原视频。');
 };
+for (const id of ['pause-threshold', 'pause-padding', 'filler-words']) {
+  el(id).addEventListener('change', () => {
+    try {
+      applySuggestionRulesFromForm();
+    } catch (error) {
+      notice(error.message, true);
+    }
+  });
+}
+el('suggestion-rules').addEventListener('submit', event => event.preventDefault());
+el('accept-suggestions').onclick = () => {
+  try {
+    acceptListedSuggestions();
+  } catch (error) {
+    notice(error.message, true);
+  }
+};
+writeSuggestionRules(defaultSuggestionRules());
 el('project-file').onchange = event => {
   const file = event.target.files[0];
   event.target.value = '';

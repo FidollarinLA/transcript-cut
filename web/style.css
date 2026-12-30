@@ -178,8 +178,11 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { height: 100%; overflow: hidden; }
 body {
   margin: 0;
+  position: fixed;
+  inset: 0;
   height: 100vh;
   height: 100dvh;
   display: flex;
@@ -758,6 +761,29 @@ button.placeholder span { text-decoration: underline; text-underline-offset: 3px
 .range-field { display: flex; align-items: flex-end; gap: 6px; flex: 1 1 13rem; min-width: 0; }
 .range-field label { flex: 1; min-width: 0; }
 .range-field button { flex: none; }
+.suggestion-rules {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  padding: 0 16px 12px;
+}
+.suggestion-rules label { font-size: .76rem; color: var(--muted); min-width: 0; }
+.suggestion-rules input, .suggestion-rules textarea {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.suggestion-rules textarea { min-height: 4.5rem; resize: vertical; }
+.suggestion-rules .filler-field { grid-column: 1 / -1; }
+.suggestion-rules .quiet { grid-column: 1 / -1; margin: 0; }
+.suggestion-rules button { justify-self: start; }
 .suggestion-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
 .suggestion-filters button {
   background: transparent;
@@ -990,6 +1016,7 @@ dialog textarea {
   .selection .actions { flex-wrap: wrap; }
   .review { align-items: flex-start; }
   #review-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+  .suggestion-rules { grid-template-columns: 1fr; }
   .suggestions button.suggestion {
     max-width: 100%;
     height: auto;

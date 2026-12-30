@@ -1,9 +1,12 @@
 ///|
-#derive(ToJson)
+#derive(ToJson, @json.FromJson)
 pub(all) struct Interval {
   start_us : Int64
   end_us : Int64
 }
+
+///|
+pub extend Interval with @json.FromJson::{from_json}
 
 ///|
 pub extend Interval with ToJson::{to_json}
@@ -124,6 +127,7 @@ pub(all) struct Operation {
   start_us : Int64
   end_us : Int64
   text : String
+  cuts : Array[Interval]?
 }
 
 ///|
@@ -135,13 +139,26 @@ pub extend Operation with @json.FromJson::{from_json}
 ///|
 /// Creates a cut operation for the half-open interval [start_us, end_us).
 pub fn Operation::cut(start_us : Int64, end_us : Int64) -> Operation {
-  { kind: "cut", span_id: "", start_us, end_us, text: "", }
+  { kind: "cut", span_id: "", start_us, end_us, text: "", cuts: None, }
+}
+
+///|
+/// Creates one history step that cuts every listed half-open interval.
+pub fn Operation::cut_many(cuts : Array[Interval]) -> Operation {
+  {
+    kind: "cuts",
+    span_id: "",
+    start_us: 0L,
+    end_us: 0L,
+    text: "",
+    cuts: Some(cuts),
+  }
 }
 
 ///|
 /// Creates a caption text correction operation for the specified span ID.
 pub fn Operation::correct(span_id : String, text : String) -> Operation {
-  { kind: "correct", span_id, start_us: 0L, end_us: 0L, text, }
+  { kind: "correct", span_id, start_us: 0L, end_us: 0L, text, cuts: None, }
 }
 
 ///|
@@ -149,6 +166,19 @@ pub fn Operation::correct(span_id : String, text : String) -> Operation {
 pub fn Operation::duration(self : Operation) -> Int64 {
   if self.kind == "cut" && self.end_us > self.start_us {
     self.end_us - self.start_us
+  } else if self.kind == "cuts" {
+    match self.cuts {
+      Some(cuts) => {
+        let mut total = 0L
+        for cut in cuts {
+          if cut.end_us > cut.start_us {
+            total += cut.end_us - cut.start_us
+          }
+        }
+        total
+      }
+      None => 0L
+    }
   } else {
     0L
   }
@@ -163,7 +193,7 @@ pub fn Operation::to_interval(self : Operation) -> Interval {
 ///|
 /// Checks whether this operation is a cut.
 pub fn Operation::is_cut(self : Operation) -> Bool {
-  self.kind == "cut"
+  self.kind == "cut" || self.kind == "cuts"
 }
 
 ///|
@@ -247,6 +277,20 @@ pub fn History::apply(
 }
 
 ///|
+#derive(ToJson, @json.FromJson)
+pub(all) struct SuggestRules {
+  pause_threshold_us : Int64
+  padding_us : Int64
+  fillers : Array[String]
+}
+
+///|
+pub extend SuggestRules with ToJson::{to_json}
+
+///|
+pub extend SuggestRules with @json.FromJson::{from_json}
+
+///|
 #derive(@json.FromJson)
 pub(all) struct Request {
   duration_us : Int64
@@ -254,6 +298,7 @@ pub(all) struct Request {
   history : History
   action : String
   operation : Operation?
+  rules : SuggestRules?
 }
 
 ///|
@@ -720,6 +765,21 @@ fn build_plan(
           cuts.push({ start_us: operation.start_us, end_us: operation.end_us, })
         }
       }
+      "cuts" =>
+        match operation.cuts {
+          Some(batch) => {
+            if batch.length() == 0 {
+              raise Invalid("一次剪除至少包含一个区间")
+            }
+            for cut in batch {
+              check_interval(cut.start_us, cut.end_us, request.duration_us)
+              if i < history.cursor {
+                cuts.push(cut)
+              }
+            }
+          }
+          None => raise Invalid("缺少编辑操作")
+        }
       "correct" => {
         if !spans.contains(operation.span_id) {
           raise Invalid("字幕片段不存在")
@@ -778,9 +838,11 @@ fn build_plan(
 /// Every interval is half-open and expressed in microseconds.
 pub fn execute(request : Request) -> EditResult raise Invalid {
   let spans = validate(request)
+  let rules = SuggestRules::resolve(request.rules)
+  validate_suggest_rules(rules)
   let history = update_history(request)
   let plan = build_plan(request, spans, history)
-  { history, plan, suggestions: suggest(request.spans), }
+  { history, plan, suggestions: suggest_with_rules(request.spans, rules), }
 }
 
 ///|
@@ -790,7 +852,14 @@ pub fn plan(
   spans : Array[Span],
   history : History,
 ) -> EditResult raise Invalid {
-  execute({ duration_us, spans, history, action: "plan", operation: None, })
+  execute({
+    duration_us,
+    spans,
+    history,
+    action: "plan",
+    operation: None,
+    rules: None,
+  })
 }
 
 ///|

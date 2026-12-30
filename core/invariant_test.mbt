@@ -31,7 +31,7 @@ fn Rng::int(self : Rng, limit : Int32) -> Int32 {
 
 ///|
 fn cut_op(start_us : Int64, end_us : Int64) -> @core.Operation {
-  { kind: "cut", span_id: "", start_us, end_us, text: "", }
+  @core.Operation::cut(start_us, end_us)
 }
 
 ///|
