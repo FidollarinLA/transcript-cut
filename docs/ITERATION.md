@@ -347,3 +347,9 @@
   - `tests/browser.mjs` 在拖入样例视频后，导入中间多一个空行的两句 SRT，状态为「已导入 2 个句段。」
 - 本轮不做：缺毫秒的时间码、时间行与正文之间的空行、改导出数学或 `duration_us`、词级、多机位、`moon publish`。
 
+## 核心随机不变量测试与多系统检查
+
+- 基线：PR #38 的 `cursor/moonc-1-0-rc3-c091` `31e08fb`。
+- 目标：`core/invariant_test.mbt` 用固定种子跑 1200 组输入，检查保留段加删除段等于全片、保留段有序不重叠、时间映射来回一致、成片字幕不越界、撤销再重做结果不变。CI 增加显式 `moon build`，并在 macOS 与 Windows 上跑核心检查。`macos-14` 在这个仓库不可用，改用 `macos-latest`。
+- 本轮不做：界面改动、词级、多机位、`moon publish`。
+
