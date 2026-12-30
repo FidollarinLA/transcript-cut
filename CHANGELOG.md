@@ -1,6 +1,6 @@
 # 版本说明
 
-当前模块名仍是 `local/transcript_cut`，版本 `0.1.0`。在作者确认官方 Mooncakes 名称之前，不要执行 `moon publish`。
+当前模块名是 `FidollarinLA/transcript_cut`，版本 `0.1.0`。这个仓库还没有执行 `moon publish`。
 
 ## 0.1.0（未发布到注册表）
 

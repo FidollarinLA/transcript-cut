@@ -307,3 +307,13 @@
   - 既有变帧率多段同步、CFR、旋转和音画轨时长不一致测试继续通过。
 - 本轮不做：放开非零轨道起点、词级切点、多机位、`moon publish`。
 
+## 模块改名为 FidollarinLA/transcript_cut
+
+- 基线：`main` `2c1ba14`（PR #33 已合并）。PR #38 尚未合并。
+- 目标：把模块名从 `local/transcript_cut` 改成 `FidollarinLA/transcript_cut`，并改掉所有引用。发布包只保留 MoonBit 库、示例、许可证和文档，不包含网页、服务和界面截图。README 补上发布后可用的 `moon add` 与调用示例。因 rc3 尚未合入主干，核心包改为 `pkgtype(kind: "foreign_library")`，并用 `#export_name("dispatch")` 继续导出原来的 JS 入口。
+- 验收：
+  - `moon check`、`moon test` 覆盖 js 与 wasm-gc；最小示例两行输出不变。
+  - `moon package --list` 含 `core/`、`examples/minimal/`、`LICENSE`、`README.md` 和文档，不含 `web/`、`server/` 和 `docs/*.png`。
+  - 新项目从本仓库导入 `FidollarinLA/transcript_cut/core` 能打印剪辑计划。
+- 本轮不做：执行 `moon publish`、合并其他 PR。
+
