@@ -15,6 +15,7 @@ import { partialReview } from '/review-hint.js';
 import { restoreStatus } from '/restore-status.js';
 import { appendTrackDurationTip, time } from '/status-tip.js';
 import { suggestionFilters, suggestionMeta, summarizeSuggestions, visibleSuggestions } from '/suggestion-kind.js';
+import { acceptListedCuts, defaultSuggestionRules, fieldsFromRules, rulesFromFields } from '/suggestion-rules.js';
 import { jobPollError, jobStageText } from '/job-status.js';
 import { classifyDrop } from '/drop-file.js';
 import { seekUsInBar } from '/seek-bar.js';
@@ -23,6 +24,9 @@ import { editActionNotice } from '/edit-notice.js';
 import { selectionRangeStyle } from '/selection-range.js';
 import { cutVisibleText } from '/cut-visible.js';
 import { cutEstimateText, exportFinishedText, skippedPlayheadUs } from '/edit-preview.js';
+import { plainMediaError } from '/media-error.js';
+import { cutAlreadyRemoved, redundantCutNotice } from '/redundant-cut.js';
+import { srtImportNotice } from '/srt-import.js';
 import { stepHit, transcriptHitIndexes, transcriptSearchLabel } from '/transcript-search.js';
 import { matchShortcut } from '/shortcuts.js';
 import { shortcutHelp } from '/shortcuts.js';
@@ -86,7 +90,7 @@ function paintTimelineStatus() {
   if (here && mark) readout.textContent = `${here} · ${mark}`;
   else if (mark) readout.textContent = mark;
   else if (here) readout.textContent = here;
-  else readout.textContent = '导入视频后，悬停或聚焦时间轴可查看当前位置';
+  else readout.textContent = '导入视频后，时间轴会标出保留段和剪除段。悬停或聚焦可查看当前位置';
 }
 
 function placePlayhead() {
@@ -100,7 +104,8 @@ const freshHistory = () => ({ operations: [], cursor: 0 });
 const state = {
   asset: null, spans: [], history: freshHistory(), plan: null,
   suggestions: [], selection: null, revision: 0, whisper: false,
-  busy: false, exporting: false, listenUntil: null,
+  busy: false, exporting: false, exportJobId: '', listenUntil: null,
+  rules: defaultSuggestionRules(),
 };
 let rows = new Map();
 let activeRow;
@@ -155,6 +160,11 @@ const post = (path, data) => request(path, {
 });
 const assetPath = action => `/api/assets/${state.asset.id}/${action}`;
 
+function readableError(error) {
+  const message = error instanceof Error ? error.message : String(error ?? '操作未能完成');
+  return plainMediaError(message);
+}
+
 function notice(text, error = false) {
   const region = el('status');
   region.textContent = text;
@@ -168,6 +178,7 @@ function controls() {
   el('demo').disabled = state.busy;
   el('empty-video').disabled = state.busy;
   el('video-file').disabled = state.busy;
+  el('convert-file').disabled = state.busy;
   el('srt-file').disabled = !ready;
   el('project-file').disabled = !ready;
   el('save-project').disabled = !ready;
@@ -179,6 +190,15 @@ function controls() {
   el('export').disabled = !ready || state.exporting || !state.plan?.kept.length;
   el('remove').disabled = state.busy;
   el('correct').disabled = state.busy || !state.selection?.span;
+  const accept = el('accept-suggestions');
+  if (accept) {
+    const coveredNow = (start, end) => state.plan?.deleted.some(cut => cut.start_us <= start && end <= cut.end_us);
+    const listed = visibleSuggestions(
+      state.suggestions.filter(item => !coveredNow(item.start_us, item.end_us)),
+      suggestionFilter,
+    ).length;
+    accept.disabled = state.busy || !state.asset || listed === 0;
+  }
 }
 
 async function perform(message, operation) {
@@ -188,7 +208,7 @@ async function perform(message, operation) {
   try {
     await operation();
   } catch (error) {
-    notice(error.message, true);
+    notice(readableError(error), true);
   } finally {
     state.busy = false;
     controls();
@@ -197,7 +217,7 @@ async function perform(message, operation) {
 
 function requestEdit(action, operation, spans, history) {
   const result = calculateEdit(dispatch, {
-    duration_us: state.asset.duration_us, spans, history, action, operation,
+    duration_us: state.asset.duration_us, spans, history, action, operation, rules: state.rules,
   });
   if (result.error) throw new Error(result.error);
   return result;
@@ -244,11 +264,15 @@ function allowReplacingTranscript() {
   return false;
 }
 
-function setAsset(asset, name, message) {
-  if (editIsDirty() && !window.confirm(assetReplacePrompt)) {
-    notice(replaceCancelledNotice);
-    return;
-  }
+function confirmReplaceAsset() {
+  if (!editIsDirty()) return true;
+  if (window.confirm(assetReplacePrompt)) return true;
+  notice(replaceCancelledNotice);
+  return false;
+}
+
+function setAsset(asset, name, message, { confirmed = false } = {}) {
+  if (!confirmed && !confirmReplaceAsset()) return;
   abandonJobView();
   state.asset = asset;
   el('filename').textContent = name;
@@ -272,7 +296,7 @@ function element(tag, className, text) {
 }
 
 function covered(start, end) {
-  return state.plan.deleted.some(cut => cut.start_us <= start && cut.end_us >= end);
+  return cutAlreadyRemoved(state.plan.deleted, start, end);
 }
 
 function paintCutVisible(plan, asset) {
@@ -339,7 +363,7 @@ function render() {
   const partial = new Set(plan.partial_span_ids);
   const transcript = el('transcript');
   transcript.replaceChildren();
-  if (!spans.length) transcript.append(element('p', 'empty-copy', '导入 SRT 或自动转写后，点击文字定位原视频。'));
+  if (!spans.length) transcript.append(element('p', 'empty-copy', state.asset ? '导入 SRT 或自动转写后，点击文字定位原视频。' : '先导入视频，再导入 SRT 或自动转写。点一句即可定位原视频。'));
   el('select-help').hidden = spans.length < 2;
   const review = partialReview(spans, plan.partial_span_ids);
   const reviewBar = el('review');
@@ -372,13 +396,14 @@ function render() {
   const available = state.suggestions.filter(s => !covered(s.start_us, s.end_us));
   const counts = summarizeSuggestions(available);
   const visible = visibleSuggestions(available, suggestionFilter);
+  renderSuggestionRules(visible.length);
   renderSuggestionFilters(counts);
   const suggestions = el('suggestions');
   suggestions.replaceChildren();
   el('suggestion-count').textContent = available.length ? `${available.length} 个待复听` : '';
   if (!visible.length) {
     const empty = !spans.length
-      ? '载入转写稿后可查看建议。'
+      ? '载入转写稿后，在这里复听口头禅、重复句和长停顿。'
       : available.length
         ? '这一类里没有待复听的建议。'
         : '当前没有待复听的建议。';
@@ -406,6 +431,44 @@ function render() {
   updatePlayback();
   controls();
   applyTranscriptSearch();
+}
+
+function renderSuggestionRules(listed) {
+  const form = el('suggestion-rules');
+  const accept = el('accept-suggestions');
+  if (!form || !accept) return;
+  form.hidden = state.spans.length === 0;
+  accept.disabled = state.busy || !state.asset || listed === 0;
+}
+
+function applySuggestionRulesFromForm() {
+  state.rules = rulesFromFields({
+    pauseSeconds: Number(el('pause-threshold').value),
+    paddingSeconds: Number(el('pause-padding').value),
+    fillerText: el('filler-words').value,
+  });
+  if (state.asset) recalculate();
+}
+
+function writeSuggestionRules(rules) {
+  state.rules = rules?.pause_threshold_us == null ? defaultSuggestionRules() : {
+    pause_threshold_us: rules.pause_threshold_us,
+    padding_us: rules.padding_us,
+    fillers: [...(rules.fillers || [])],
+  };
+  const fields = fieldsFromRules(state.rules);
+  el('pause-threshold').value = fields.pauseSeconds;
+  el('pause-padding').value = fields.paddingSeconds;
+  el('filler-words').value = fields.fillerText;
+}
+
+function acceptListedSuggestions() {
+  const covered = (start, end) => state.plan?.deleted.some(cut => cut.start_us <= start && end <= cut.end_us);
+  const available = state.suggestions.filter(item => !covered(item.start_us, item.end_us));
+  const listed = visibleSuggestions(available, suggestionFilter);
+  if (!listed.length) return;
+  recalculate('apply', acceptListedCuts(listed));
+  notice(`已采纳 ${listed.length} 条建议。撤销一次即可全部恢复。`);
 }
 
 function renderSuggestionFilters(counts) {
@@ -665,12 +728,21 @@ function updatePlayback() {
 }
 
 function showJob(assetId, kind, stage) {
-  if (state.asset?.id !== assetId) return;
+  if (kind !== 'convert' && state.asset?.id !== assetId) return;
   const banner = el('job-banner');
   banner.hidden = false;
   banner.setAttribute('aria-busy', 'true');
   el('job-text').textContent = jobStageText(kind, stage);
-  el('job-note').textContent = kind === 'export' ? '仍可继续编辑。' : '可以先看原视频。';
+  el('job-note').textContent = kind === 'export'
+    ? '仍可继续编辑。'
+    : kind === 'convert'
+      ? '转换在本机完成，完成后会打开 MP4。'
+      : '可以先看原视频。';
+  const cancel = el('job-cancel');
+  if (cancel) {
+    cancel.hidden = kind !== 'export';
+    cancel.disabled = kind === 'export' && !state.exportJobId;
+  }
 }
 
 function hideJob() {
@@ -680,6 +752,8 @@ function hideJob() {
   banner.removeAttribute('aria-busy');
   el('job-text').textContent = '';
   el('job-note').textContent = '';
+  const cancel = el('job-cancel');
+  if (cancel) cancel.hidden = true;
 }
 
 function abandonJobView() {
@@ -701,7 +775,12 @@ async function waitForJob(id, assetId, kind) {
       if (!job || typeof job.state !== 'string') throw new Error(jobPollError(new Error('无法读取')));
       if (state.asset?.id === assetId) showJob(assetId, kind, job.stage);
       if (job.state === 'done') return job.result;
-      if (job.state === 'failed') throw new Error(job.error || '处理未能完成');
+      if (job.state === 'cancelled') {
+        const error = new Error(job.error || '已取消导出。当前剪辑没有改动。');
+        error.cancelled = true;
+        throw error;
+      }
+      if (job.state === 'failed') throw new Error(plainMediaError(job.error || '处理未能完成'));
       await new Promise(resolve => setTimeout(resolve, 450));
     }
   } finally {
@@ -736,12 +815,52 @@ function importVideo(file) {
   });
 }
 
+function convertedName(name) {
+  const base = String(name || 'converted').replace(/\.[^.]+$/, '');
+  return `${base || 'converted'}.mp4`;
+}
+
+async function waitForConvertJob(id) {
+  try {
+    for (;;) {
+      let job;
+      try {
+        job = await request(`/api/jobs/${id}`);
+      } catch (error) {
+        throw new Error(jobPollError(error));
+      }
+      if (!job || typeof job.state !== 'string') throw new Error(jobPollError(new Error('无法读取')));
+      showJob(null, 'convert', job.stage);
+      if (job.state === 'done') return job.result;
+      if (job.state === 'failed') throw new Error(plainMediaError(job.error || '转换未能完成'));
+      await new Promise(resolve => setTimeout(resolve, 450));
+    }
+  } finally {
+    hideJob();
+  }
+}
+
+function convertVideo(file) {
+  if (!file) return;
+  void perform('正在读取待转换视频…', async () => {
+    if (!confirmReplaceAsset()) return;
+    showJob(null, 'convert', 'convert');
+    const { id } = await request('/api/convert', { method: 'POST', body: file });
+    const asset = await waitForConvertJob(id);
+    const message = asset.converted
+      ? '已转换并导入。可以导入同源 SRT 或自动转写。'
+      : '视频已导入。可以导入同源 SRT 或自动转写。';
+    setAsset(asset, asset.converted ? convertedName(file.name) : file.name, message, { confirmed: true });
+  });
+}
+
 function importSrt(file) {
   if (!file || !allowReplacingTranscript()) return;
   void perform('正在读取字幕…', async () => {
-    const { spans } = await request(assetPath('srt'), { method: 'POST', body: file });
+    const imported = await request(assetPath('srt'), { method: 'POST', body: file });
+    const spans = imported.spans;
     replaceSpans(spans);
-    notice(`已导入 ${spans.length} 个句段。`);
+    notice(srtImportNotice(spans.length, imported.overlaps || 0));
   });
 }
 
@@ -761,6 +880,7 @@ function importProject(file) {
     if (project.source?.sha256 !== state.asset.sha256 || project.source?.duration_us !== state.asset.duration_us) {
       throw new Error(restoreStatus({ matched: false }));
     }
+    writeSuggestionRules(project.rules);
     const edit = requestEdit('plan', null, project.spans, project.history);
     state.spans = project.spans;
     state.selection = null;
@@ -781,6 +901,11 @@ el('video-file').onchange = event => {
   event.target.value = '';
   importVideo(file);
 };
+el('convert-file').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  convertVideo(file);
+};
 el('srt-file').onchange = event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -793,6 +918,7 @@ el('save-project').onclick = () => {
     source: { sha256: state.asset.sha256, duration_us: state.asset.duration_us },
     spans: state.spans,
     history: state.history,
+    rules: state.rules,
   };
   const address = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -802,6 +928,24 @@ el('save-project').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(address), 30_000);
   notice('项目文件已生成。恢复时请先导入同一个原视频。');
 };
+for (const id of ['pause-threshold', 'pause-padding', 'filler-words']) {
+  el(id).addEventListener('change', () => {
+    try {
+      applySuggestionRulesFromForm();
+    } catch (error) {
+      notice(error.message, true);
+    }
+  });
+}
+el('suggestion-rules').addEventListener('submit', event => event.preventDefault());
+el('accept-suggestions').onclick = () => {
+  try {
+    acceptListedSuggestions();
+  } catch (error) {
+    notice(error.message, true);
+  }
+};
+writeSuggestionRules(defaultSuggestionRules());
 el('project-file').onchange = event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -895,6 +1039,10 @@ for (const id of ['start', 'end']) el(id).addEventListener('input', () => {
 el('remove').onclick = () => {
   try {
     const [start_us, end_us] = editRange();
+    if (cutAlreadyRemoved(state.plan?.deleted, start_us, end_us)) {
+      notice(redundantCutNotice);
+      return;
+    }
     apply('apply', { kind: 'cut', span_id: '', start_us, end_us, text: '' });
   } catch (error) { notice(error.message, true); }
 };
@@ -1092,16 +1240,31 @@ el('transcript-query').addEventListener('keydown', event => {
 el('transcript-prev').onclick = () => moveSearch(-1);
 el('transcript-next').onclick = () => moveSearch(1);
 
+el('job-cancel').onclick = async () => {
+  const id = state.exportJobId;
+  if (!id) return;
+  el('job-cancel').disabled = true;
+  try {
+    await post(`/api/jobs/${id}/cancel`);
+  } catch (error) {
+    notice(readableError(error), true);
+    el('job-cancel').disabled = false;
+  }
+};
+
 el('export').onclick = async () => {
   const assetId = state.asset.id;
   const revision = state.revision;
   const ticket = ++exportTicket;
   const path = assetPath('export');
   state.exporting = true;
+  state.exportJobId = '';
   controls();
   showJob(assetId, 'export', 'check');
   try {
     const { id } = await post(path, { spans: state.spans, history: state.history });
+    state.exportJobId = id;
+    el('job-cancel').disabled = false;
     const finished = await waitForJob(id, assetId, 'export');
     if (state.asset?.id !== assetId) return;
     const label = element('span', '', `${revision === state.revision ? '成片' : '上一版成片'} · ${time(finished.duration_us)}`);
@@ -1117,10 +1280,11 @@ el('export').onclick = async () => {
     el('downloads').replaceChildren(label, ...links, note);
     el('downloads').hidden = false;
   } catch (error) {
-    if (state.asset?.id === assetId) notice(error.message, true);
+    if (state.asset?.id === assetId) notice(error.cancelled ? error.message : readableError(error), !error.cancelled);
   } finally {
     if (ticket === exportTicket) {
       state.exporting = false;
+      state.exportJobId = '';
       hideJob();
       controls();
     }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -98,6 +98,24 @@ try {
   await page.reload();
   await page.waitForFunction(() => document.documentElement.dataset.themeReady === 'true');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+
+  step = '转换并导入';
+  await page.goto(address);
+  assert.equal(await page.getByText('转换并导入', { exact: true }).count(), 1);
+  const convertDir = await mkdtemp(join(tmpdir(), 'transcript-cut-browser-convert-'));
+  const webmPath = join(convertDir, 'reject.webm');
+  const madeWebm = spawnSync(process.env.FFMPEG_BIN || 'ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+    '-c:v', 'libvpx', '-c:a', 'libvorbis', webmPath,
+  ], { encoding: 'utf8' });
+  assert.equal(madeWebm.status, 0, madeWebm.stderr || '无法生成测试 WebM');
+  await page.locator('#convert-file').setInputFiles(webmPath);
+  await page.getByRole('status').filter({ hasText: '已转换并导入' }).waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('#player').readyState >= 1);
+  assert.equal(await page.locator('#filename').textContent(), 'reject.mp4');
+  assert.equal(await page.locator('#player').evaluate(video => video.videoWidth > 0), true);
 
   step = '打开样例';
   await page.goto(address);
@@ -680,6 +698,8 @@ try {
 
   await dropped('fake.mp4', 'video/mp4', Buffer.from('not a video'));
   await page.locator('#status.error').waitFor();
+  assert.match(await page.locator('#status').textContent(), /无法读取这个视频/);
+  assert.doesNotMatch(await page.locator('#status').textContent(), /\/tmp\/|moov atom|Invalid data/i);
   assert.doesNotMatch(await page.locator('#status').textContent(), /视频已导入/);
   assert.equal(await page.locator('#filename').textContent(), '未导入视频');
   assert.equal(await page.locator('#player').isHidden(), true);
@@ -722,7 +742,14 @@ try {
   assert.equal(await page.locator('.row').count(), 0);
   assert.equal(await page.locator('#filename').textContent(), 'drop-sample.mp4');
 
+  const extraBlank = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n多余空行前。\n\n\n2\n00:00:00,400 --> 00:00:00,600\n多余空行后。\n');
+  await dropped('extra-blank.srt', 'application/x-subrip', extraBlank);
+  await page.getByRole('status').filter({ hasText: '已导入 2 个句段' }).waitFor();
+  await page.getByRole('button', { name: '多余空行前。' }).waitFor();
+  await page.getByRole('button', { name: '多余空行后。' }).waitFor();
+
   const clip = Buffer.from('1\n00:00:00,000 --> 00:00:00,200\n拖放进来的一句。\n');
+  page.once('dialog', dialog => dialog.accept());
   await dropped('clip.srt', 'application/x-subrip', clip);
   await page.getByRole('status').filter({ hasText: '已导入 1 个句段' }).waitFor();
   await page.getByRole('button', { name: '拖放进来的一句。' }).waitFor();
@@ -1024,6 +1051,23 @@ try {
     await page.locator('.suggestion-panel').screenshot({ path: `${process.env.SUGGESTION_SCREENSHOT_DIR}/suggestion-dark.png` });
   }
   await suggestionTheme('light');
+
+  const durationBeforeRules = await page.locator('#output-duration').textContent();
+  await page.locator('#pause-threshold').fill('3');
+  await page.locator('#pause-threshold').blur();
+  await page.waitForFunction(() => document.querySelectorAll('#suggestions button.pause').length === 0);
+  assert.equal(await page.locator('#suggestion-count').textContent(), '2 个待复听');
+  assert.equal(await page.locator('#output-duration').textContent(), durationBeforeRules);
+  await page.locator('#pause-threshold').fill('1.8');
+  await page.locator('#pause-threshold').blur();
+  await page.locator('#suggestions button.pause').waitFor();
+  assert.equal(await page.locator('#suggestion-count').textContent(), '3 个待复听');
+  await page.getByRole('button', { name: '采纳当前列表' }).click();
+  await page.waitForFunction(expected => document.querySelector('#output-duration').textContent !== expected, durationBeforeRules);
+  assert.notEqual(await page.locator('#output-duration').textContent(), durationBeforeRules);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.waitForFunction(expected => document.querySelector('#output-duration').textContent === expected, durationBeforeRules);
+  assert.equal(await page.locator('#suggestion-count').textContent(), '3 个待复听');
 
   await page.getByRole('button', { name: /口头禅/ }).click();
   await page.getByRole('button', { name: '剪掉区间' }).click();
@@ -1335,6 +1379,8 @@ try {
   await page.locator('#job-text').filter({ hasText: '正在编码成片，完成时间不确定' }).waitFor();
   assert.equal(await page.locator('#job-note').textContent(), '仍可继续编辑。');
   assert.equal(await page.locator('#job-banner').isHidden(), false);
+  assert.equal(await page.locator('#job-cancel').isHidden(), false);
+  assert.equal(await page.locator('#job-cancel').textContent(), '取消导出');
   assert.doesNotMatch(await page.locator('#job-banner').innerText(), /%/);
   assert.equal(await page.locator('#job-wait').getAttribute('aria-valuenow'), null);
   assert.equal(await page.locator('#job-wait').getAttribute('aria-valuemin'), null);
@@ -1382,6 +1428,7 @@ try {
   assert.match(await page.locator('#export-note').textContent(), /导出完成。导出成片不等于保存项目。/);
   assert.equal(await page.locator('[role="status"]').count(), 1);
   assert.equal(await page.locator('#job-banner').isHidden(), true);
+  assert.equal(await page.locator('#job-cancel').isHidden(), true);
   assert.match(await page.locator('#export-version').textContent(), /上一版成片/);
   await page.getByRole('link', { name: '下载 SRT' }).waitFor();
   assert.doesNotMatch(await page.locator('#status').textContent(), /%/);

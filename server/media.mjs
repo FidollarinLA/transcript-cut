@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { copyFile, link, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { dispatch, parse_subtitles } from '../_build/js/release/build/core/core.js';
+import { plainMediaError } from '../web/media-error.js';
 
 const ffmpeg = process.env.FFMPEG_BIN ? resolve(process.env.FFMPEG_BIN) : 'ffmpeg';
 const ffprobe = process.env.FFPROBE_BIN ? resolve(process.env.FFPROBE_BIN) : 'ffprobe';
@@ -8,29 +10,52 @@ const model = process.env.WHISPER_MODEL && resolve(process.env.WHISPER_MODEL);
 export const hasModel = Boolean(model);
 const second = 1_000_000;
 
-export function run(program, args, { cwd, timeout = 120_000 } = {}) {
+function cancelledError() {
+  const error = new Error('已取消导出。当前剪辑没有改动。');
+  error.code = 'CANCELLED';
+  return error;
+}
+
+export function run(program, args, { cwd, timeout = 120_000, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(cancelledError());
+      return;
+    }
     const child = spawn(program, args, {
       cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      child.kill('SIGKILL');
     }, timeout);
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      callback(value);
+    };
+    const onAbort = () => {
+      child.kill('SIGKILL');
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-2500); });
     child.once('error', error => {
-      clearTimeout(timer);
-      reject(error);
+      finish(reject, error.code === 'ENOENT'
+        ? new Error('找不到本机的 FFmpeg 或 ffprobe。请先安装后再试。')
+        : new Error(plainMediaError(error.message)));
     });
     child.once('close', code => {
-      clearTimeout(timer);
-      if (timedOut) reject(new Error('媒体处理超时'));
-      else if (code === 0) resolve(stdout);
-      else reject(new Error(stderr.trim() || `媒体进程退出，代码 ${code}`));
+      if (timedOut) finish(reject, new Error('媒体处理超时。请换一段较短的视频，或稍后重试。'));
+      else if (signal?.aborted) finish(reject, cancelledError());
+      else if (code === 0) finish(resolve, stdout);
+      else finish(reject, new Error(plainMediaError(stderr.trim() || `媒体进程退出，代码 ${code}`)));
     });
   });
 }
@@ -41,6 +66,43 @@ function parseRotation(stream) {
   const num = Number(raw);
   if (!Number.isFinite(num)) return 0;
   return ((Math.round(num) % 360) + 360) % 360;
+}
+
+function parseRate(str) {
+  if (!str || typeof str !== 'string') return null;
+  const [n, d] = str.split('/').map(Number);
+  const rate = n / d;
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+export async function inspectMedia(file) {
+  return JSON.parse(await run(ffprobe, [
+    '-v', 'error', '-show_format', '-show_streams', '-of', 'json', file,
+  ]));
+}
+
+export async function convertToEditorMp4(input, output) {
+  const { format, streams } = await inspectMedia(input);
+  const video = streams.filter(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const audio = streams.filter(s => s.codec_type === 'audio');
+  if (!video.length) throw new Error('转换需要一条视频轨');
+  if (!audio.length) throw new Error('转换需要一条音轨');
+  const duration = Number(format?.duration);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('无法读取视频时长');
+  if (duration > 3600) throw new Error('支持范围为一小时以内的视频');
+  const fps = parseRate(video[0].avg_frame_rate) ?? parseRate(video[0].r_frame_rate);
+  const filters = ['scale=trunc(iw*sar/2)*2:trunc(ih/2)*2', 'setsar=1'];
+  if (fps && fps > 60) filters.push('fps=30');
+  await run(ffmpeg, [
+    '-hide_banner', '-loglevel', 'error', '-n',
+    '-i', input,
+    '-map', '0:v:0', '-map', '0:a:0',
+    '-vf', filters.join(','),
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-ac', '2', '-ar', '48000',
+    '-movflags', '+faststart',
+    output,
+  ], { timeout: 45 * 60_000 });
 }
 
 export async function probe(file) {
@@ -59,12 +121,6 @@ export async function probe(file) {
   const isQuarterTurn = rotation === 90 || rotation === 270;
   const width = isQuarterTurn ? coded_height : coded_width;
   const height = isQuarterTurn ? coded_width : coded_height;
-  const parseRate = str => {
-    if (!str || typeof str !== 'string') return null;
-    const [n, d] = str.split('/').map(Number);
-    const rate = n / d;
-    return Number.isFinite(rate) && rate > 0 ? rate : null;
-  };
   const fps = parseRate(video[0].avg_frame_rate) ?? parseRate(video[0].r_frame_rate) ?? 0;
   const duration_us = Math.round(Number(format.duration) * second);
   if (!Number.isSafeInteger(duration_us) || duration_us <= 0 || duration_us > 3_600 * second
@@ -93,29 +149,18 @@ export async function probe(file) {
   };
 }
 
-function timestamp(hours, minutes, seconds, millis) {
-  return (((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000 + Number(millis)) * 1000;
-}
-
 export function parseSrt(input, duration) {
-  const spans = [];
-  const blocks = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n/);
-  if (blocks.length === 1 && !blocks[0]) throw new Error('没有可导入的字幕，请检查是否识别到人声');
-  if (blocks.length > 5000) throw new Error('字幕片段超过 5000 条');
-  for (const block of blocks) {
-    const lines = block.split('\n');
-    if (/^\d+$/.test(lines[0].trim())) lines.shift();
-    const times = lines.shift()?.trim().match(/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})\s+-->\s+(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})(?:\s+.*)?$/);
-    const text = lines.join(' ').trim();
-    if (!times || !text) throw new Error('SRT 包含无效时间码或空白字幕');
-    const start_us = timestamp(...times.slice(1, 5));
-    const end_us = timestamp(...times.slice(5, 9));
-    if (!Number.isSafeInteger(end_us) || start_us >= duration || end_us <= start_us || end_us > duration + 100_000) {
-      throw new Error('字幕时间超出视频范围，请检查字幕和视频是否匹配');
-    }
-    spans.push({ id: `span-${spans.length + 1}`, start_us, end_us: Math.min(end_us, duration), text });
+  if (!Number.isSafeInteger(duration) || duration <= 0) {
+    throw new Error('字幕时间超出视频范围，请检查字幕和视频是否匹配');
   }
-  return spans.sort((a, b) => a.start_us - b.start_us);
+  const parsed = JSON.parse(parse_subtitles(String(input), String(duration)));
+  if (parsed.error) throw new Error(parsed.error);
+  return parsed.spans.map(span => ({
+    id: span.id,
+    start_us: Number(span.start_us),
+    end_us: Number(span.end_us),
+    text: span.text,
+  }));
 }
 
 export async function makeDemo(file) {
@@ -146,20 +191,35 @@ export async function transcribe(file, taskDir, duration, language) {
   return spans;
 }
 
-export function validateOutput(plan, metadata) {
-  if (!plan.kept.length) throw new Error('成片没有保留片段');
-  if (plan.kept.length > 100) throw new Error('当前版本最多导出 100 个保留片段');
-  const frameUs = Math.floor(second / metadata.fps);
-  if (plan.kept.some(s => s.end_us - s.start_us < frameUs)) {
-    throw new Error('有保留片段短于平均一帧，请调整切点后导出');
-  }
+function keptForCore(segments) {
+  return segments.map(segment => ({
+    start_us: segment.start_us,
+    end_us: segment.end_us,
+    output_start_us: segment.output_start_us ?? 0,
+  }));
 }
 
-export async function probeFrameTimes(file, videoIndex) {
+function coreJson(payload) {
+  const input = JSON.stringify(payload, (key, value) => {
+    if (key === 'frame_times' && Array.isArray(value)) return value.map(String);
+    if (!key.endsWith('_us')) return value;
+    if (!Number.isSafeInteger(value)) throw new Error('无法解析编辑请求：时标必须是整数微秒');
+    return String(value);
+  });
+  const result = JSON.parse(dispatch(input));
+  if (result.error) throw new Error(result.error);
+  return result;
+}
+
+export function validateOutput(plan, metadata) {
+  coreJson({ action: 'validate_output', kept: keptForCore(plan.kept), fps: metadata.fps });
+}
+
+export async function probeFrameTimes(file, videoIndex, options = {}) {
   const packets = await run(ffprobe, [
     '-v', 'error', '-select_streams', String(videoIndex),
     '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file,
-  ]);
+  ], options);
   const times = [];
   for (const line of packets.split('\n')) {
     const pts = line.split(',', 1)[0].trim();
@@ -170,70 +230,39 @@ export async function probeFrameTimes(file, videoIndex) {
   return times.sort((a, b) => a - b);
 }
 
-export function validateVideoFrames(segments, frameTimes) {
-  let frame = 0;
-  for (const [index, segment] of segments.entries()) {
-    while (frame < frameTimes.length && frameTimes[frame] < segment.start_us) frame++;
-    if (!(frameTimes[frame] < segment.end_us)) {
-      throw new Error(`第 ${index + 1} 个保留片段没有视频帧，请扩大区间或调整切点`);
-    }
-  }
+export function validateVideoFrames(segments, frameTimes, videoEndUs) {
+  coreJson({
+    action: 'validate_video_frames',
+    kept: keptForCore(segments),
+    frame_times: frameTimes,
+    video_end_us: videoEndUs,
+  });
 }
 
-export async function exportVideo(file, plan, target, metadata) {
-  const filters = [
-    videoFilter(plan.kept, metadata.video_index, plan.output_duration_us),
-    ...audioFilters(plan.kept, metadata.audio_index, plan.output_duration_us),
-  ];
+export function isVariableFrameRate(frameTimes) {
+  return coreJson({ action: 'is_variable_frame_rate', frame_times: frameTimes }).variable;
+}
+
+export async function exportVideo(file, plan, target, metadata, options = {}) {
+  const frameTimes = await probeFrameTimes(file, metadata.video_index, options);
+  const { filter_complex, ffmpeg_args } = coreJson({
+    action: 'export_plan',
+    kept: keptForCore(plan.kept),
+    video_index: metadata.video_index,
+    audio_index: metadata.audio_index,
+    output_duration_us: plan.output_duration_us,
+    frame_times: frameTimes,
+  });
   // Re-encode without -noautorotate so FFmpeg bakes display-matrix rotation into pixels
   // and drops the leftover matrix. Adding a second transpose would rotate twice.
+  // Constant-rate sources keep their own frame spacing. Only a variable-rate source
+  // is written at 60 fps, which is what fills a hold that ends inside a kept interval.
   await run(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-n', '-i', file,
-    '-filter_complex', filters.join(';'),
+    '-filter_complex', filter_complex,
     '-map', '[outv]', '-map', '[outa]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
     '-metadata:s:v:0', 'rotate=0',
-    '-enc_time_base:v', '1:1000000', '-fps_mode', 'vfr', '-movflags', '+faststart', target,
-  ], { timeout: 45 * 60_000 });
-}
-
-function videoFilter(segments, index, duration) {
-  const { start_us } = segments[0];
-  const escape = expression => expression.replaceAll(',', '\\,');
-  const keep = segments.map(s => `between(pts,${s.start_us},${s.end_us - 1})`).join('+');
-  const shifted = s => `(PTS-(${s.start_us}-${s.output_start_us}))`;
-  let mapped = shifted(segments.at(-1));
-  for (let i = segments.length - 2; i >= 0; i--) {
-    const segment = segments[i];
-    mapped = `if(lt(PTS,${segment.end_us}),${shifted(segment)},${mapped})`;
-  }
-  // Anchor every frame to the plan so encoder rounding does not accumulate at each cut.
-  const pts = `${mapped}-(STARTPTS-${start_us})`;
-  const length = (duration / second).toFixed(6);
-  // Hold the last source frame if the video track is shorter than the plan (audio-longer inputs).
-  // tpad must run before the plan setpts: after setpts, stop=-1 hangs on FFmpeg 7.
-  return `[0:${index}]settb=AVTB,select=${escape(keep)},tpad=stop_mode=clone:stop=-1,setpts=${escape(pts)},trim=duration=${length},setpts=PTS-STARTPTS[outv]`;
-}
-
-function audioFilters(segments, index, duration) {
-  const seconds = us => (us / second).toFixed(6);
-  const length = seconds(duration);
-  const finish = `apad=whole_dur=${length},atrim=duration=${length}[outa]`;
-  const count = segments.length;
-  const filters = [];
-  if (count > 1) {
-    const branches = segments.map((_, i) => `[a${i}]`).join('');
-    filters.push(`[0:${index}]asplit=${count}${branches}`);
-  }
-  for (const [i, segment] of segments.entries()) {
-    const trim = `start=${seconds(segment.start_us)}:end=${seconds(segment.end_us)}`;
-    const input = count > 1 ? `[a${i}]` : `[0:${index}]`;
-    const output = count > 1 ? `[ca${i}]` : `,${finish}`;
-    filters.push(`${input}atrim=${trim},asetpts=PTS-STARTPTS${output}`);
-  }
-  if (count > 1) {
-    const clips = segments.map((_, i) => `[ca${i}]`).join('');
-    filters.push(`${clips}concat=n=${count}:v=0:a=1,${finish}`);
-  }
-  return filters;
+    ...ffmpeg_args, '-movflags', '+faststart', target,
+  ], { timeout: 45 * 60_000, signal: options.signal });
 }

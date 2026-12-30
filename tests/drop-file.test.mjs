@@ -7,6 +7,7 @@ const file = (name, type = '') => ({ name, type });
 test('按扩展名区分 MP4、SRT 和项目 JSON', () => {
   assert.equal(classifyDrop([file('Clip.MP4')]).kind, 'video');
   assert.equal(classifyDrop([file('notes.srt', 'text/plain')]).kind, 'srt');
+  assert.equal(classifyDrop([file('notes.vtt', 'text/vtt')]).kind, 'srt');
   assert.equal(classifyDrop([file('文字剪视频.transcript-cut.json')]).kind, 'project');
 });
 

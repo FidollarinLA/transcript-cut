@@ -13,7 +13,9 @@ test "typed MoonBit API trims and remaps a caption" {
         start_us: 1000000L,
         end_us: 3000000L,
         text: "",
+        cuts: None,
       }),
+      rules: None,
     }).plan
   assert_eq(plan.kept.length(), 2)
   assert_eq(plan.kept[1].output_start_us, 1000000L)
@@ -62,6 +64,7 @@ test "suggest detects expanded filler words, repeats, and long pauses" {
     history: { operations: [], cursor: 0, },
     action: "plan",
     operation: None,
+    rules: None,
   })
   let fillers = result.suggestions.filter(fn(s) { s.kind == "filler" })
   let repeats = result.suggestions.filter(fn(s) { s.kind == "repeat" })
@@ -102,6 +105,7 @@ test "duration_us acts as container duration and bounds all spans and cuts" {
     start_us: 7000000L,
     end_us: dur,
     text: "",
+    cuts: None,
   })
   let res2 = @core.plan(dur, [], h)
   assert_eq(res2.plan.output_duration_us, 7000000L)
@@ -116,6 +120,7 @@ test "duration_us acts as container duration and bounds all spans and cuts" {
     start_us: 0L,
     end_us: dur,
     text: "",
+    cuts: None,
   })
   let res_empty = @core.plan(dur, [], h_all)
   assert_true(res_empty.plan.is_empty())
@@ -216,6 +221,7 @@ test "source_to_output and output_to_source comprehensive boundary and edge case
             start_us: 2000000L,
             end_us: 5000000L,
             text: "",
+            cuts: None,
           },
           {
             kind: "cut",
@@ -223,12 +229,14 @@ test "source_to_output and output_to_source comprehensive boundary and edge case
             start_us: 8000000L,
             end_us: 9000000L,
             text: "",
+            cuts: None,
           },
         ],
         cursor: 2,
       },
       action: "plan",
       operation: None,
+      rules: None,
     }).plan
 
   assert_eq(plan.output_duration_us, 8000000L)
@@ -331,6 +339,7 @@ test "history management supports undo, redo, apply branching, and capacity limi
     start_us: 0L,
     end_us: 1000000L,
     text: "",
+    cuts: None,
   }
   let op2 : @core.Operation = {
     kind: "cut",
@@ -338,6 +347,7 @@ test "history management supports undo, redo, apply branching, and capacity limi
     start_us: 1000000L,
     end_us: 2000000L,
     text: "",
+    cuts: None,
   }
   let op3 : @core.Operation = {
     kind: "cut",
@@ -345,6 +355,7 @@ test "history management supports undo, redo, apply branching, and capacity limi
     start_us: 2000000L,
     end_us: 3000000L,
     text: "",
+    cuts: None,
   }
 
   let h1 = h0.apply(op1)
@@ -445,6 +456,7 @@ test "invalid input rejection on execute and Plan validation" {
       history: @core.History::new(),
       action: "plan",
       operation: None,
+      rules: None,
     })
   } catch {
     @core.Invalid(msg) => {
@@ -466,6 +478,7 @@ test "invalid input rejection on execute and Plan validation" {
       history: @core.History::new(),
       action: "plan",
       operation: None,
+      rules: None,
     })
   } catch {
     @core.Invalid(msg) => {
@@ -487,6 +500,7 @@ test "invalid input rejection on execute and Plan validation" {
       history: @core.History::new(),
       action: "plan",
       operation: None,
+      rules: None,
     })
   } catch {
     @core.Invalid(msg) => {
@@ -507,6 +521,7 @@ test "invalid input rejection on execute and Plan validation" {
       history: @core.History::new(),
       action: "plan",
       operation: None,
+      rules: None,
     })
   } catch {
     @core.Invalid(msg) => {
@@ -526,6 +541,7 @@ test "invalid input rejection on execute and Plan validation" {
         start_us: 0L,
         end_us: 5000000L,
         text: "",
+        cuts: None,
       }),
     ).plan
   caught = false
@@ -850,12 +866,12 @@ test "validate_video_frames and Plan video frame validation" {
 
   // Valid: both segments contain frames
   let valid_frames : Array[Int64] = [500000L, 1500000L, 4500000L, 5500000L]
-  @core.validate_video_frames(segments, valid_frames)
+  @core.validate_video_frames(segments, valid_frames, 6000000L)
 
-  // Missing frame in segment 2
-  let missing_seg2 : Array[Int64] = [500000L, 2500000L, 7000000L]
+  // Missing picture in segment 2: the last earlier frame ends at 4s
+  let missing_seg2 : Array[Int64] = [500000L, 1500000L, 4000000L]
   let mut caught = false
-  @core.validate_video_frames(segments, missing_seg2) catch {
+  @core.validate_video_frames(segments, missing_seg2, 4000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(
@@ -867,7 +883,7 @@ test "validate_video_frames and Plan video frame validation" {
 
   // Missing frame in segment 1 (empty frames)
   caught = false
-  @core.validate_video_frames(segments, []) catch {
+  @core.validate_video_frames(segments, [], 6000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(
@@ -876,6 +892,12 @@ test "validate_video_frames and Plan video frame validation" {
     }
   }
   assert_true(caught)
+
+  // A hold that started before the in-point still covers the kept range
+  let held : Array[@core.Segment] = [
+    { start_us: 2200000L, end_us: 2400000L, output_start_us: 0L, },
+  ]
+  @core.validate_video_frames(held, [0L, 2000000L, 3000000L], 6000000L)
 
   // Plan level validate_video_frames
   let plan_res = @core.execute({
@@ -889,17 +911,19 @@ test "validate_video_frames and Plan video frame validation" {
             start_us: 2000000L,
             end_us: 4000000L,
             text: "",
+            cuts: None,
           },
         ],
         cursor: 1,
       },
       action: "plan",
       operation: None,
+      rules: None,
     }).plan
-  plan_res.validate_video_frames(valid_frames)
+  plan_res.validate_video_frames(valid_frames, 6000000L)
 
   caught = false
-  plan_res.validate_video_frames(missing_seg2) catch {
+  plan_res.validate_video_frames(missing_seg2, 4000000L) catch {
     @core.Invalid(msg) => {
       caught = true
       assert_eq(
@@ -923,6 +947,7 @@ test "Plan and Span query helpers: find_kept_segment, find_cut, find_caption, co
     start_us: 2000000L,
     end_us: 4000000L,
     text: "",
+    cuts: None,
   })
   let res = @core.plan(8000000L, spans, h)
   let p = res.plan
@@ -1030,4 +1055,185 @@ test "Plan and Span query helpers: find_kept_segment, find_cut, find_caption, co
 
   assert_eq(@core.find_span_by_id(spans, "s2").unwrap().text, "跨切点")
   assert_true(@core.find_span_by_id(spans, "missing") is None)
+}
+
+///|
+test "default suggestion rules match the previous hardcoded results" {
+  let spans : Array[@core.Span] = [
+    { id: "a", start_us: 0L, end_us: 1000000L, text: "嗯。", },
+    { id: "b", start_us: 4000000L, end_us: 5000000L, text: "这是一句。", },
+    { id: "c", start_us: 5500000L, end_us: 6500000L, text: "这是一句。", },
+  ]
+  let defaults = @core.suggest(spans)
+  let ruled = @core.suggest_with_rules(spans, @core.SuggestRules::default())
+  assert_eq(defaults.length(), ruled.length())
+  assert_eq(defaults[0].kind, "filler")
+  assert_eq(defaults[1].kind, "pause")
+  assert_eq(defaults[1].start_us, 1250000L)
+  assert_eq(defaults[1].end_us, 3750000L)
+  assert_eq(defaults[2].kind, "repeat")
+  let planned = @core.execute({
+    duration_us: 12000000L,
+    spans,
+    history: @core.History::new(),
+    action: "plan",
+    operation: None,
+    rules: None,
+  })
+  assert_eq(planned.suggestions.length(), defaults.length())
+  assert_eq(planned.plan.deleted.length(), 0)
+}
+
+///|
+test "custom pause threshold, padding, and filler list change suggestions only" {
+  let spans : Array[@core.Span] = [
+    { id: "p1", start_us: 1800000L, end_us: 3000000L, text: "句一", },
+  ]
+  // Exact default threshold still lists a 1.8 s opening pause.
+  let exact = @core.suggest_with_rules(spans, @core.SuggestRules::default())
+  assert_eq(exact.length(), 1)
+  assert_eq(exact[0].kind, "pause")
+
+  // Raising the threshold above 1.8 s drops that pause.
+  let raised = @core.suggest_with_rules(spans, {
+    pause_threshold_us: 1800001L,
+    padding_us: 250000L,
+    fillers: @core.default_filler_words(),
+  })
+  assert_eq(raised.length(), 0)
+
+  // Lowering the threshold lists a shorter gap, still keeping the default padding.
+  let short : Array[@core.Span] = [
+    { id: "p2", start_us: 1000000L, end_us: 2000000L, text: "句一", },
+  ]
+  let lowered = @core.suggest_with_rules(short, {
+    pause_threshold_us: 1000000L,
+    padding_us: 250000L,
+    fillers: @core.default_filler_words(),
+  })
+  assert_eq(lowered.length(), 1)
+  assert_eq(lowered[0].start_us, 250000L)
+  assert_eq(lowered[0].end_us, 750000L)
+
+  // Custom padding changes the kept margin around the pause cut.
+  let padded = @core.suggest_with_rules(spans, {
+    pause_threshold_us: 1800000L,
+    padding_us: 100000L,
+    fillers: @core.default_filler_words(),
+  })
+  assert_eq(padded[0].start_us, 100000L)
+  assert_eq(padded[0].end_us, 1700000L)
+
+  // Padding larger than the pause leaves no positive cut, so the pause is omitted.
+  let swallowed = @core.suggest_with_rules(spans, {
+    pause_threshold_us: 1800000L,
+    padding_us: 900000L,
+    fillers: @core.default_filler_words(),
+  })
+  assert_eq(swallowed.length(), 0)
+
+  // Empty filler list: 嗯 is no longer a filler, and a repeated 嗯 becomes a repeat.
+  let fillers : Array[@core.Span] = [
+    { id: "f1", start_us: 0L, end_us: 400000L, text: "嗯", },
+    { id: "f2", start_us: 400000L, end_us: 800000L, text: "嗯", },
+    { id: "f3", start_us: 800000L, end_us: 1400000L, text: "那个", },
+  ]
+  let empty_list = @core.suggest_with_rules(fillers, {
+    pause_threshold_us: 1800000L,
+    padding_us: 250000L,
+    fillers: [],
+  })
+  assert_eq(empty_list.length(), 1)
+  assert_eq(empty_list[0].kind, "repeat")
+  assert_eq(empty_list[0].span_id, "f2")
+
+  // A custom list can add a word that the defaults ignore.
+  let custom = @core.suggest_with_rules(
+    [{ id: "c1", start_us: 0L, end_us: 500000L, text: "基本上。", }],
+    {
+      pause_threshold_us: 1800000L,
+      padding_us: 250000L,
+      fillers: ["基本上"],
+    },
+  )
+  assert_eq(custom.length(), 1)
+  assert_eq(custom[0].kind, "filler")
+  assert_eq(custom[0].reason, "口头禅「基本上」")
+}
+
+///|
+test "accepting listed suggestions is one undo step and does not run by itself" {
+  let spans : Array[@core.Span] = [
+    { id: "a", start_us: 0L, end_us: 1000000L, text: "嗯。", },
+    { id: "b", start_us: 4000000L, end_us: 5000000L, text: "正文", },
+  ]
+  let planned = @core.execute({
+    duration_us: 8000000L,
+    spans,
+    history: @core.History::new(),
+    action: "plan",
+    operation: None,
+    rules: None,
+  })
+  assert_eq(planned.plan.output_duration_us, 8000000L)
+  assert_true(planned.suggestions.length() >= 2)
+  let cuts = []
+  for suggestion in planned.suggestions {
+    cuts.push(suggestion.to_interval())
+  }
+  let accepted = @core.execute({
+    duration_us: 8000000L,
+    spans,
+    history: planned.history,
+    action: "apply",
+    operation: Some(@core.Operation::cut_many(cuts)),
+    rules: None,
+  })
+  assert_true(accepted.plan.output_duration_us < 8000000L)
+  assert_eq(accepted.history.cursor, 1)
+  let undone = @core.execute({
+    duration_us: 8000000L,
+    spans,
+    history: accepted.history,
+    action: "undo",
+    operation: None,
+    rules: None,
+  })
+  assert_eq(undone.plan.output_duration_us, 8000000L)
+  assert_eq(undone.history.cursor, 0)
+  assert_eq(undone.suggestions.length(), planned.suggestions.length())
+}
+
+///|
+test "old edit requests and histories without new fields still open" {
+  let raw =
+    #|{"duration_us":"8000000","spans":[{"id":"a","start_us":"0","end_us":"1000000","text":"嗯。"}],"history":{"operations":[{"kind":"cut","span_id":"","start_us":"2000000","end_us":"3000000","text":""}],"cursor":1},"action":"plan"}
+  let parsed = @core.dispatch(raw)
+  assert_false(parsed.contains("error"))
+  assert_true(parsed.contains("口头禅「嗯」"))
+  assert_true(
+    parsed.contains("\"output_duration_us\":\"7000000\"") ||
+    parsed.contains("\"output_duration_us\": \"7000000\""),
+  )
+}
+
+///|
+test "invalid suggestion rules are rejected" {
+  let mut caught = false
+  try {
+    let _ = @core.execute({
+      duration_us: 5000000L,
+      spans: [],
+      history: @core.History::new(),
+      action: "plan",
+      operation: None,
+      rules: Some({ pause_threshold_us: -1L, padding_us: 250000L, fillers: [], }),
+    })
+  } catch {
+    @core.Invalid(msg) => {
+      caught = true
+      assert_eq(msg, "停顿阈值和留白不能为负数")
+    }
+  }
+  assert_true(caught)
 }

@@ -90,68 +90,118 @@ fn format_decimal_seconds(us : Int64) -> String {
 }
 
 ///|
+fn normalize_suggestion_key(text : String) -> String {
+  text.trim().trim(chars="。.!！?？、,，").to_owned().to_lower()
+}
+
+///|
+/// Default filler words. Matching uses the same punctuation and case folding as transcript lines.
+pub fn default_filler_words() -> Array[String] {
+  [
+    "嗯", "呃", "额", "啊", "哦", "噢", "嘛", "那个", "就是", "就是说",
+    "然后", "这个", "对", "对对对", "所以说", "怎么说", "em", "um",
+    "uh", "ah", "er", "hmm", "well", "like", "you know", "i mean", "so", "right",
+    "okay",
+  ]
+}
+
+///|
+/// Default suggestion rules: 1.8 s pause threshold and 0.25 s padding on each side of a pause cut.
+pub fn SuggestRules::default() -> SuggestRules {
+  {
+    pause_threshold_us: 1800000L,
+    padding_us: 250000L,
+    fillers: default_filler_words(),
+  }
+}
+
+///|
+pub fn SuggestRules::resolve(rules : SuggestRules?) -> SuggestRules {
+  match rules {
+    Some(value) => value
+    None => SuggestRules::default()
+  }
+}
+
+///|
+pub fn validate_suggest_rules(rules : SuggestRules) -> Unit raise Invalid {
+  if rules.pause_threshold_us < 0L || rules.padding_us < 0L {
+    raise Invalid("停顿阈值和留白不能为负数")
+  }
+  if rules.fillers.length() > 500 {
+    raise Invalid("口头禅词表超过 500 条")
+  }
+  for word in rules.fillers {
+    if word.length() > 40 {
+      raise Invalid("口头禅词条超过 40 字符")
+    }
+  }
+}
+
+///|
+fn filler_keys(fillers : Array[String]) -> Map[String, Bool] {
+  let keys = Map([])
+  for word in fillers {
+    let key = normalize_suggestion_key(word)
+    if key != "" {
+      keys[key] = true
+    }
+  }
+  keys
+}
+
+///|
 /// Detects editing suggestions across transcript spans:
 /// - "filler": Chinese and English filler words / modal particles with reason "口头禅「...」"
 /// - "repeat": consecutive identical phrases (punctuation and letter-case ignored) with reason "重复句「...」"
 /// - "pause": silence gaps >= 1.8 seconds before a span; the reason names the opening or the two surrounding sentences
 pub fn suggest(spans : Array[Span]) -> Array[Suggestion] {
+  suggest_with_rules(spans, SuggestRules::default())
+}
+
+///|
+/// Same suggestion kinds as `suggest`, using the given pause threshold, padding, and filler list.
+/// A pause is listed only when the gap stays positive after padding is kept on both sides.
+pub fn suggest_with_rules(
+  spans : Array[Span],
+  rules : SuggestRules,
+) -> Array[Suggestion] {
   let suggestions = []
+  let fillers = filler_keys(rules.fillers)
   let mut previous_text = ""
   let mut previous_key = ""
   let mut covered_until = 0L
   for span in spans {
     let clean = span.text.trim().trim(chars="。.!！?？、,，").to_owned()
     let key = clean.to_lower()
-    if span.start_us - covered_until >= 1800000L {
-      let gap_us = span.start_us - covered_until
-      let seconds = format_decimal_seconds(gap_us)
-      let reason = if covered_until == 0 {
-        "片头长停顿 \{seconds} 秒"
-      } else if previous_text != "" && clean != "" {
-        "「\{previous_text}」与「\{clean}」之间长停顿 \{seconds} 秒"
-      } else {
-        "长停顿 \{seconds} 秒"
+    let gap_us = span.start_us - covered_until
+    if gap_us >= rules.pause_threshold_us {
+      let start_us = covered_until + rules.padding_us
+      let end_us = span.start_us - rules.padding_us
+      if start_us < end_us {
+        let seconds = format_decimal_seconds(gap_us)
+        let reason = if covered_until == 0 {
+          "片头长停顿 \{seconds} 秒"
+        } else if previous_text != "" && clean != "" {
+          "「\{previous_text}」与「\{clean}」之间长停顿 \{seconds} 秒"
+        } else {
+          "长停顿 \{seconds} 秒"
+        }
+        suggestions.push({
+          kind: "pause",
+          span_id: span.id,
+          start_us,
+          end_us,
+          reason,
+        })
       }
-      suggestions.push({
-        kind: "pause",
-        span_id: span.id,
-        start_us: covered_until + 250000L,
-        end_us: span.start_us - 250000L,
-        reason,
-      })
     }
-    let kind = match key {
-      "嗯"
-      | "呃"
-      | "额"
-      | "啊"
-      | "哦"
-      | "噢"
-      | "嘛"
-      | "那个"
-      | "就是"
-      | "就是说"
-      | "然后"
-      | "这个"
-      | "对"
-      | "对对对"
-      | "所以说"
-      | "怎么说"
-      | "em"
-      | "um"
-      | "uh"
-      | "ah"
-      | "er"
-      | "hmm"
-      | "well"
-      | "like"
-      | "you know"
-      | "i mean"
-      | "so"
-      | "right"
-      | "okay" => "filler"
-      _ if key != "" && key == previous_key => "repeat"
-      _ => ""
+    let kind = if fillers.contains(key) {
+      "filler"
+    } else if key != "" && key == previous_key {
+      "repeat"
+    } else {
+      ""
     }
     if kind != "" {
       let reason = match kind {

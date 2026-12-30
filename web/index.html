@@ -22,12 +22,19 @@
   </div>
   <div class="app-scroll">
   <header class="top">
-    <div class="brand"><div class="mark" aria-hidden="true">✂</div><h1>文字剪视频</h1></div>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">✂</div>
+      <div class="brand-copy">
+        <h1>文字剪视频</h1>
+        <p class="brand-sub">本机粗剪</p>
+      </div>
+    </div>
     <div class="actions">
       <button id="theme" class="subtle" type="button" aria-pressed="false" title="跟随系统外观">主题</button>
       <button id="shortcuts-help" class="subtle" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog">快捷键</button>
       <button id="demo" class="subtle" type="button">打开样例</button>
       <label class="button">导入 MP4<input id="video-file" type="file" accept=".mp4,video/mp4"></label>
+      <label class="button">转换并导入<input id="convert-file" type="file" accept="video/*,.mp4,.webm,.ogv,.ogg,.mov,.mkv,.avi,.m4v,.mpg,.mpeg"></label>
       <button id="export" class="primary" type="button" disabled>导出成片</button>
     </div>
   </header>
@@ -37,6 +44,7 @@
       <p id="job-text" aria-live="polite"></p>
       <p id="job-note"></p>
       <div id="job-wait" role="progressbar" aria-labelledby="job-text" aria-valuetext="完成时间不确定"></div>
+      <div class="job-actions"><button id="job-cancel" type="button" hidden>取消导出</button></div>
     </div>
     <div id="downloads" class="downloads" hidden></div>
     <div class="workspace">
@@ -46,14 +54,7 @@
         <div class="screen">
           <video id="player" controls playsinline preload="metadata" hidden></video>
           <p id="cut-visible" class="cut-visible" hidden></p>
-          <button id="empty-video" class="placeholder" type="button"><span>打开样例</span><small>也可以把 MP4 拖进窗口</small></button>
-        </div>
-        <div class="timeline-block">
-          <div class="timeline-meta">
-            <p id="timeline-readout" class="timeline-readout">导入视频后，悬停或聚焦时间轴可查看当前位置</p>
-            <p class="legend"><span class="swatch keep"></span>保留<span class="swatch cut"></span>剪除</p>
-          </div>
-          <div class="timeline" id="timeline" aria-label="源视频保留和剪除区间"></div>
+          <button id="empty-video" class="placeholder" type="button"><span>打开样例</span><small>也可以把 MP4 拖进窗口，或其他格式先转换并导入</small></button>
         </div>
         <div class="section-head stats">
           <div><span>源视频</span><strong id="duration">—</strong></div>
@@ -62,8 +63,27 @@
           <label class="preview"><input id="preview" type="checkbox" disabled>跳过剪除段</label>
         </div>
       </section>
+      <section class="timeline-panel" aria-labelledby="timeline-heading">
+        <div class="section-head">
+          <h2 id="timeline-heading">时间轴</h2>
+          <p class="legend"><span class="swatch keep"></span>保留<span class="swatch cut"></span>剪除</p>
+        </div>
+        <div class="timeline-block">
+          <div class="timeline-meta">
+            <p id="timeline-readout" class="timeline-readout">导入视频后，时间轴会标出保留段和剪除段。悬停或聚焦可查看当前位置</p>
+          </div>
+          <div class="timeline" id="timeline" aria-label="源视频保留和剪除区间"></div>
+        </div>
+      </section>
       <section class="suggestion-panel" aria-labelledby="suggestion-heading">
         <div class="section-head"><h2 id="suggestion-heading">建议剪点</h2><span id="suggestion-count"></span></div>
+        <form id="suggestion-rules" class="suggestion-rules" hidden>
+          <label>停顿阈值（秒）<input id="pause-threshold" type="number" min="0" step="0.1" value="1.8"></label>
+          <label>留白（秒）<input id="pause-padding" type="number" min="0" step="0.05" value="0.25"></label>
+          <label class="filler-field">口头禅词表<textarea id="filler-words" rows="4" spellcheck="false"></textarea></label>
+          <p class="quiet">改这些只更新建议，不会自动剪。</p>
+          <button id="accept-suggestions" type="button" disabled>采纳当前列表</button>
+        </form>
         <div id="suggestion-filters" class="suggestion-filters" role="tablist" aria-label="按类型查看建议" hidden></div>
         <div id="suggestions" class="suggestions"><p class="empty-copy">载入转写稿后，在这里复听口头禅、重复句和长停顿。</p></div>
       </section>
@@ -78,10 +98,10 @@
         </div>
         <div class="editor-tools">
           <div class="import actions">
-            <label class="button">导入 SRT<input id="srt-file" type="file" accept=".srt" disabled></label>
+            <label class="button">导入字幕<input id="srt-file" type="file" accept=".srt,.vtt,text/vtt" disabled></label>
             <div class="transcribe-tools">
               <label for="language" class="sr-only">转写语言</label>
-              <select id="language" disabled><option value="zh">中文</option><option value="en">English</option><option value="auto">自动检测</option></select>
+              <select id="language" disabled><option value="zh">中文</option><option value="en">英语</option><option value="auto">自动检测</option></select>
               <button id="transcribe" type="button" disabled>自动转写</button>
             </div>
             <span id="transcribe-help" class="quiet"></span>
@@ -106,7 +126,7 @@
             </div>
             <span id="search-help" class="sr-only">仅定位原句。在搜索框内按 Enter 到下一处，Shift + Enter 到上一处。</span>
           </div>
-          <div id="transcript" class="transcript"><p class="empty-copy">加载字幕或自动转写后，点击文字定位原视频。</p></div>
+          <div id="transcript" class="transcript"><p class="empty-copy">先导入视频，再导入 SRT 或自动转写。点一句即可定位原视频。</p></div>
         </div>
         <div id="selection" class="selection" hidden>
           <div class="selection-heading">
