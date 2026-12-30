@@ -86,7 +86,7 @@ function paintTimelineStatus() {
   if (here && mark) readout.textContent = `${here} · ${mark}`;
   else if (mark) readout.textContent = mark;
   else if (here) readout.textContent = here;
-  else readout.textContent = '导入视频后，悬停或聚焦时间轴可查看当前位置';
+  else readout.textContent = '导入视频后，时间轴会标出保留段和剪除段。悬停或聚焦可查看当前位置';
 }
 
 function placePlayhead() {
@@ -155,6 +155,14 @@ const post = (path, data) => request(path, {
 });
 const assetPath = action => `/api/assets/${state.asset.id}/${action}`;
 
+function readableError(error) {
+  const message = error instanceof Error ? error.message : String(error ?? '操作未能完成');
+  if (/Invalid data found when processing input|moov atom not found|Invalid argument/i.test(message)) {
+    return '无法读取这个视频。请导入可播放的 MP4，或其他格式先用「转换并导入」。';
+  }
+  return message;
+}
+
 function notice(text, error = false) {
   const region = el('status');
   region.textContent = text;
@@ -189,7 +197,7 @@ async function perform(message, operation) {
   try {
     await operation();
   } catch (error) {
-    notice(error.message, true);
+    notice(readableError(error), true);
   } finally {
     state.busy = false;
     controls();
@@ -344,7 +352,7 @@ function render() {
   const partial = new Set(plan.partial_span_ids);
   const transcript = el('transcript');
   transcript.replaceChildren();
-  if (!spans.length) transcript.append(element('p', 'empty-copy', '导入 SRT 或自动转写后，点击文字定位原视频。'));
+  if (!spans.length) transcript.append(element('p', 'empty-copy', state.asset ? '导入 SRT 或自动转写后，点击文字定位原视频。' : '先导入视频，再导入 SRT 或自动转写。点一句即可定位原视频。'));
   el('select-help').hidden = spans.length < 2;
   const review = partialReview(spans, plan.partial_span_ids);
   const reviewBar = el('review');
@@ -383,7 +391,7 @@ function render() {
   el('suggestion-count').textContent = available.length ? `${available.length} 个待复听` : '';
   if (!visible.length) {
     const empty = !spans.length
-      ? '载入转写稿后可查看建议。'
+      ? '载入转写稿后，在这里复听口头禅、重复句和长停顿。'
       : available.length
         ? '这一类里没有待复听的建议。'
         : '当前没有待复听的建议。';
